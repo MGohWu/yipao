@@ -108,7 +108,9 @@ struct ChargingCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LeapStyle.surface, in: .rect(cornerRadius: 18, style: .continuous))
+        // 3.26 沉浸化：和状态卡一起从实底换成玻璃。充电时背景那片绿色状态光晕
+        // 从卡后面透上来，「这页在充电」的感觉是一整页的，不是一张卡的。
+        .leapGlass(.regular, in: .rect(cornerRadius: 18, style: .continuous))
         .animation(.smooth(duration: 0.4), value: finished)
     }
 

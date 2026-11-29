@@ -249,15 +249,16 @@ struct HomeView: View {
         return scene?.screen.bounds.height ?? 852
     }()
 
-    /// 首页的第一视觉永远是车辆。车图按屏幕高度取 16.7%，并把范围钉住，
+    /// 首页的第一视觉永远是车辆。车图按屏幕高度取 19%，并把范围钉住，
     /// 避免小屏被挤没、长屏又只剩一大片空白。
     /// 上限是给车图留的余地——再大就顶到卡片上了；
     /// 下限保证小屏或超大字号把卡片撑高之后，车还认得出来是辆车。
     ///
-    /// 16.7% 是原来那版「可用高度 × 20%」折算过来的：可用高度 ≈ 屏幕高 − 状态栏 − Tab Bar，
-    /// 各机型折下来都落在 16.7% 附近，换基准后车图大小与原先一致（差 < 2pt）。
+    /// 3.26 沉浸化：从 16.7% 提到 19%（上限 190→210、下限 132→140）。
+    /// 参照 LeapMore 那类同类应用的车况页——车占屏比例明显更大，上下留白才是车的呼吸。
+    /// 车身光池、玻璃卡都在按比例放大，多出来的约 20pt 由上下留白吸收，卡片位置不动。
     private var heroSize: CGFloat {
-        min(190, max(132, Self.screenHeight * 0.167))
+        min(210, max(140, Self.screenHeight * 0.19))
     }
 
     /// 隐藏系统内联导航栏后,标题到状态栏的间距改由自己给,并按屏幕高度自适应:
@@ -360,8 +361,10 @@ struct HomeView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // 圆角 14 和全局 24/28 的体系脱节，同排的玻璃卡都是大圆角，就它方得突兀。
-        .background(LeapStyle.surface, in: .rect(cornerRadius: 18, style: .continuous))
+        // 3.26 沉浸化：实底换成玻璃。首页里最后两块「不透的面」撤掉之后，
+        // 背景的状态光晕能从每一张卡后面透上来，整页是同一个环境。
+        // 圆角 18 保持（同排玻璃卡的体系）；可读性靠玻璃自身的模糊背衬，浅色下同样成立。
+        .leapGlass(.regular, in: .rect(cornerRadius: 18, style: .continuous))
         .contentShape(.rect(cornerRadius: 18, style: .continuous))
     }
 

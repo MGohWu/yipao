@@ -133,10 +133,25 @@ struct LeapBackground: View {
     var body: some View {
         ZStack {
             if isDark { darkLayers } else { lightLayers }
+            // 车模身后那片淡色光晕：颜色跟车辆当前最显著的状态走（充电绿 / 制冷青 /
+            // 制暖橙 / 待机灰蓝）。玻璃卡是透的，这层光从卡后面透上来，
+            // 整页就像泡在同一个环境光里，而不是白纸上摆几张卡。
+            horizonGlow
             vignette
         }
         .ignoresSafeArea()
         .animation(.smooth(duration: 1.1), value: tint)
+    }
+
+    /// 状态光晕。中心摆在车模那一带（y ≈ 0.36），半径盖到卡片区上沿；
+    /// 透明度压得很低——它是「氛围」，抢过车就是事故。
+    private var horizonGlow: some View {
+        RadialGradient(
+            colors: [tint.opacity(isDark ? 0.15 : 0.10), .clear],
+            center: .init(x: 0.5, y: 0.36),
+            startRadius: 60,
+            endRadius: 460
+        )
     }
 
     // MARK: - 深色：曜石黑 + 一片很淡的顶光
