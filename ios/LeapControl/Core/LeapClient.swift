@@ -1047,7 +1047,11 @@ actor LeapClient {
     ]
 
     static let chargeShapes: [CloudHistoryShape] = [
-        // 国区实测「成功」（只是 0 条），保留它；再试一次 `carvin`。
+        // 官方「充电中心」那套实测通的形态：带 `timeZone`、pageSize 100、字符串分页。
+        // 2026-11 的参考实现（HA 集成 / mate-cn）用的就是这一组；国区充电明细认日期字符串，
+        // 但少了 `timeZone` 时服务端按什么时区切天没有保证，跨零点那次充电会落到前一天。
+        .init(vinKey: .vin, timeStyle: .day, stringPaging: true, pageSize: 100, endNextDay: true, withTimeZone: true),
+        // 旧形态继续留着兜底：万一哪天服务端又不认 `timeZone`，还能退回能通的那组。
         .init(vinKey: .vin, timeStyle: .day, stringPaging: true, pageSize: 50, endNextDay: true),
         .init(vinKey: .carvin, timeStyle: .day, stringPaging: true, pageSize: 50, endNextDay: true)
     ]
@@ -1141,6 +1145,37 @@ actor LeapClient {
         }
         await probeHistoryAvailability(host: host, vin: vin, kind: "charge")
         throw lastError ?? LeapError.server("官方充电记录读取失败")
+    }
+
+    /// 官方「充电中心」的**年度统计**：累计充入电量、充电次数、快充占比、逐月电量。
+    ///
+    /// `POST /carownerservice/charge/statistic/year`，只吃 `vin` + `year`。
+    /// 和明细同一条签名链路，只是不需要分页；返回 `data` 里
+    /// `chargeStatisList` 按月聚合（`statisDay` 是每月 1 日）。
+    ///
+    /// 这个接口**只对车主账号有数据**：子账号会回「成功但全 0」，解析成 nil，
+    /// 界面就退回本机记录——不报错，也不把 0 当成「今年没充过电」。
+    func fetchChargeYearStat(year: Int) async throws -> CloudChargeStat? {
+        let vin = try cloudHistoryVehicle()
+        let host = try await cloudHistoryHost()
+        let response = try await cloudHistoryRequest(
+            url: "\(host)/carownerservice/charge/statistic/year",
+            params: ["vin": vin, "year": String(year)],
+            body: ["vin": vin, "year": year]
+        )
+        guard response.isSuccess else {
+            BLEDiagnostics.record(
+                "charge",
+                "官方年度统计不可用 code=\(BLEDiagnostics.safeMessage(response.responseCode ?? "?"))"
+            )
+            return nil
+        }
+        let stat = CloudChargeStatParser.statistic(from: response, yearly: true)
+        BLEDiagnostics.record(
+            "charge",
+            "官方年度统计 \(year) 次数=\(stat?.count ?? 0) 度数=\(String(format: "%.1f", stat?.energyKwh ?? 0)) 月份数=\(stat?.points.count ?? 0)"
+        )
+        return stat
     }
 
     /// 问云端「这段时间有几次充电」。只用来判断「0 条」是真的没有，还是我们查错了车。

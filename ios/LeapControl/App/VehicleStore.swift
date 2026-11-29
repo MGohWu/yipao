@@ -168,6 +168,13 @@ final class VehicleStore {
     /// 车辆位置反解析出的地址名，比经纬度对用户有意义得多。
     private(set) var locationName: String?
 
+    /// 官方「充电中心」的年度统计（今年）。只对车主账号有数据，子账号保持 nil。
+    /// 界面拿它画「今年充了多少 / 几次 / 快充占比」，本机记录仍是明细的来源。
+    private(set) var chargeYearStat: CloudChargeStat?
+    private var chargeYearStatFetchedAt: Date?
+    private var chargeYearStatYear: Int?
+    private var chargeYearStatLoading = false
+
     var toast: ToastMessage?
     var challenge: AuthChallenge?
 
@@ -941,6 +948,39 @@ final class VehicleStore {
         }
     }
 
+    private func clearChargeYearStat() {
+        chargeYearStat = nil
+        chargeYearStatFetchedAt = nil
+        chargeYearStatYear = nil
+    }
+
+    /// 拉一次官方「充电中心」的年度统计。
+    ///
+    /// 6 小时一次就够——已经结算的电量不会今天变、明天又变。失败**静默**：
+    /// 年度卡只是锦上添花，页面主体仍是本机记录，不该为一张统计卡弹错误。
+    /// 子账号会拿到「成功但全 0」，解析成 nil，界面直接不显示这张卡。
+    func syncChargeYearStat(force: Bool = false) async {
+        guard !isDemo, session.isLoggedIn, !chargeYearStatLoading else { return }
+        let year = Calendar.current.component(.year, from: Date())
+        if !force, chargeYearStatYear == year, let fetched = chargeYearStatFetchedAt,
+           Date().timeIntervalSince(fetched) < 6 * 3600 {
+            return
+        }
+        if chargeYearStatYear != year { chargeYearStat = nil }
+        chargeYearStatLoading = true
+        defer { chargeYearStatLoading = false }
+        do {
+            chargeYearStat = try await client.fetchChargeYearStat(year: year)
+            chargeYearStatYear = year
+            chargeYearStatFetchedAt = Date()
+        } catch {
+            BLEDiagnostics.record(
+                "charge",
+                "官方年度统计失败：\(BLEDiagnostics.safeMessage(error.localizedDescription))"
+            )
+        }
+    }
+
     /// 驻车照片只有最近一张；图片数据不写普通缓存，避免旧 URL 覆盖新照片。
     func loadParkingPhoto() async throws -> (ParkingPhoto, Data?) {
         guard !isDemo else { throw LeapError.server("演示模式没有驻车照片") }
@@ -1038,6 +1078,7 @@ final class VehicleStore {
         // 演示态不记行程：那一页有写死的样例，别让「演出来的车」混进车主的真实记录。
         TripRecorder.shared.forgetActiveTrip()
         ChargeRecorder.shared.forgetActiveCharge()
+        clearChargeYearStat()
         AlertCenter.shared.reset()
         let demoState = Self.demoVehicleState
         state = demoState
@@ -1057,6 +1098,7 @@ final class VehicleStore {
         // 正在跑的那一趟跟着会话一起丢掉：不写一条半截的行程，也不留着下个账号接着算。
         TripRecorder.shared.forgetActiveTrip()
         ChargeRecorder.shared.forgetActiveCharge()
+        clearChargeYearStat()
         AlertCenter.shared.reset()
         endForegroundVerification()
         cancelBluetoothArmRetry()
@@ -1099,6 +1141,8 @@ final class VehicleStore {
         await client.selectVehicle(vin: vehicle.vin, carType: vehicle.carType)
         session = await client.currentSession()
         refreshBluetoothRuntime()
+        // 换车了，上一台的年度充电统计不能留着冒充这一台。
+        clearChargeYearStat()
         // 切到的这台车证书可能也在上次退登时被清了，同样给一次静默补同步。
         Task { await recoverBluetoothCredentialIfNeeded() }
         // 换车后把共享偏好里的直控开关重新读回内存。

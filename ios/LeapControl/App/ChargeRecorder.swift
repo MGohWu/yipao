@@ -34,7 +34,9 @@ final class ChargeRecorder: ObservableObject {
 
     /// 充电比行车稀疏，但一次充电的数据也只在一段时间后才结算，节奏取一样的 6 小时。
     static let syncInterval: TimeInterval = 6 * 3600
-    static let syncWindowDays = 30
+    /// 官方充电明细只保留近三个月（服务端自己截断）。窗口开到 92 天，
+    /// 「近 30 天」之外的两次充电也能在「全部」里看到；再往前拉服务端也是空。
+    static let syncWindowDays = 92
 
     private var tracker = ChargeTracker()
     private let defaults = UserDefaults(suiteName: SnapshotStore.appGroup) ?? .standard

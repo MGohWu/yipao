@@ -106,6 +106,15 @@ struct HomeView: View {
         return false
     }
 
+    /// 刚结束的那次充电：`chargeState == 2` 时 `active` 已经被收尾清空，
+    /// 但「这次充了多少度」要等这条记录落库才拿得到。只认三小时内的，
+    /// 再久就是上一次充电了，摆在「充电完成」卡上会张冠李戴。
+    private var justFinishedCharge: ChargeRecord? {
+        guard let latest = chargeRecorder.charges.first,
+              Date().timeIntervalSince(latest.endAt) < 3 * 3600 else { return nil }
+        return latest
+    }
+
     /// 背景色随车辆当前最显著的状态走。
     private var backgroundTint: Color {
         if state?.isCharging == true { return LeapStyle.accent }
@@ -132,6 +141,7 @@ struct HomeView: View {
                                 ChargingCard(
                                     state: liveState,
                                     active: chargeRecorder.active,
+                                    finishedCharge: justFinishedCharge,
                                     kwhPerPercent: chargeRecorder.kwhPerPercent
                                 )
                                 .transition(.opacity.combined(with: .move(edge: .top)))

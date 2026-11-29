@@ -23,6 +23,10 @@ struct ChargingCard: View {
     /// 只覆盖已结算的场次），本机从「第一次观察到在充电」起算，App 重开就归零，
     /// 充了一夜显示「已充 1 分钟」纯粹是误导，宁可不展示。
     var active: ChargeRecord?
+    /// 刚结束的那一次充电。`chargeState == 2` 之后 `active` 就清空了，
+    /// 但「这次充进去多少度」正是充完那一刻最想知道的数——用最新一条已结束的记录补上。
+    /// 云端明细要过一阵才结算，所以这里多半是本机积分值（车端读数 × 时间）。
+    var finishedCharge: ChargeRecord?
     var kwhPerPercent: Double?
 
     @Environment(VehicleStore.self) private var store
@@ -292,16 +296,22 @@ struct ChargingCard: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 6) {
+        // 充完之后 `active` 已经是 nil，改看刚落库的那条记录；
+        // 两个都没有就不显示度数，不编一个 0.0 出来。
+        let energy = finished ? finishedCharge?.energyKwh : active?.energyKwh
+        return HStack(spacing: 6) {
             if let soc {
                 Text("\(soc)%")
                     .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(LeapStyle.ink)
             }
-            if let energy = active?.energyKwh, energy > 0.05 {
+            if let energy, energy > 0.05 {
                 Text("·").foregroundStyle(.tertiary)
-                Text(String(format: "已充 %.1f kWh", energy))
+                Text(finished
+                     ? String(format: "本次充入 %.1f kWh", energy)
+                     : String(format: "已充 %.1f kWh", energy))
+                    .contentTransition(.numericText())
             }
             Spacer(minLength: 0)
         }

@@ -49,6 +49,10 @@ struct ChargeHistoryView: View {
                         )
                     }
 
+                    // 今年累计走官方口径：本机只记得住 App 开着的那些次，
+                    // 官方统计连没开 App 的充电一起算，才是「今年到底充了多少」。
+                    yearCard
+
                     RecordsRangePicker(selection: $range)
                         .padding(.horizontal, 2)
 
@@ -75,11 +79,15 @@ struct ChargeHistoryView: View {
                 .padding(.bottom, 20)
             }
             .scrollIndicators(.hidden)
-            .refreshable { await store.syncChargeLog(force: true) }
+            .refreshable {
+                await store.syncChargeLog(force: true)
+                await store.syncChargeYearStat(force: true)
+            }
         }
         .navigationTitle("充电记录")
         .navigationBarTitleDisplayMode(.large)
         .task { await store.syncChargeLog() }
+        .task { await store.syncChargeYearStat() }
         // 地名一个个补，只补最近 8 条：一进页面就打十几个反地理编码请求，既慢又没必要。
         .task(id: allCharges.prefix(8).map(\.id)) { await resolveMissingPlaces() }
     }
@@ -107,6 +115,94 @@ struct ChargeHistoryView: View {
                 .init(title: "峰值", value: peak.map { String(format: "%.0f", $0) } ?? "—", unit: "kW")
             ]
         )
+    }
+
+    // MARK: - 今年（官方）
+
+    /// 今年的官方统计。只在拿到数据时出现：子账号或接口不可用时整卡不显示，
+    /// 下面的区间卡仍然是本机记录，页面不会因此空掉。
+    ///
+    /// 和下面那张卡的分工：这张回答「今年一共充了多少」，口径是官方的结算电量；
+    /// 下面那张回答「这段时间每次充了多少」，明细里还带起止电量与峰值功率。
+    @ViewBuilder
+    private var yearCard: some View {
+        if let stat = store.chargeYearStat {
+            let year = Calendar.current.component(.year, from: .now).description
+            GlassCard(radius: LeapStyle.cardRadius, tint: LeapStyle.accent) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 6) {
+                        Text("\(year) 年 · 充电统计")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        RecordsTag(text: "官方", tint: LeapStyle.accent)
+                        Spacer(minLength: 8)
+                        Text("明细可查近三个月")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(trimmed(stat.energyKwh))
+                            .font(.system(size: 34, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .tracking(-0.8)
+                            .foregroundStyle(LeapStyle.ink)
+                            .contentTransition(.numericText())
+                        Text("kWh")
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundStyle(.secondary)
+
+                        Spacer(minLength: 8)
+
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text("\(stat.count) 次")
+                                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(LeapStyle.ink)
+                            if let fast = stat.fastPercent {
+                                Text("快充 \(Int(fast.rounded()))%")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+
+                    monthBars(stat)
+
+                    if let average = stat.averageEnergyKwh {
+                        Text(String(format: "单次平均 %.1f kWh · 充入电池的结算电量", average))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            }
+        }
+    }
+
+    /// 12 根月度柱。缺的月份补 0——空档也要占位，否则「哪几个月没充」看不出来。
+    private func monthBars(_ stat: CloudChargeStat) -> some View {
+        let calendar = Calendar.current
+        let year = calendar.component(.year, from: .now)
+        let currentMonth = calendar.component(.month, from: .now)
+        let values: [Double] = (1...12).map { month in
+            stat.points.first {
+                calendar.component(.month, from: $0.date) == month
+                    && calendar.component(.year, from: $0.date) == year
+            }?.energyKwh ?? 0
+        }
+        let peak = max(values.max() ?? 0, 0.001)
+        return HStack(alignment: .bottom, spacing: 4) {
+            ForEach(1...12, id: \.self) { month in
+                Capsule()
+                    .fill(month == currentMonth
+                          ? LeapStyle.accent
+                          : LeapStyle.accent.opacity(values[month - 1] > 0 ? 0.30 : 0.10))
+                    .frame(height: max(4, 30 * values[month - 1] / peak))
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .frame(height: 34, alignment: .bottom)
+        .animation(.snappy(duration: 0.3), value: peak)
     }
 
     // MARK: - 一天

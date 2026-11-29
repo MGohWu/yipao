@@ -33,6 +33,14 @@ struct ChargeView: View {
                     if let plan = state?.chargePlan {
                         chargePlanCard(plan)
                     }
+                    // 「现在」在这页，「过去」在记录页——官方 App 的充电中心也是这么分的。
+                    // 今年充了多少直接写在入口上，不用点进去才知道有没有记录。
+                    NavigationLink {
+                        ChargeHistoryView()
+                    } label: {
+                        chargeHistoryLink
+                    }
+                    .buttonStyle(.plain)
                     Spacer(minLength: 0)
                     metricsGrid
                 }
@@ -48,6 +56,50 @@ struct ChargeView: View {
         // 原来那个名字容不下油。
         .navigationTitle("能源")
         .navigationBarTitleDisplayMode(.inline)
+        // 只是给入口那行补个副标题，取不到就不显示年度数字，不影响这页本身。
+        .task { await store.syncChargeYearStat() }
+    }
+
+    // MARK: - 充电记录入口
+
+    /// 能源页的「充电记录」入口。副标题优先用官方年度统计——
+    /// 那是唯一一个能把「今年一共充了多少」说准的数（本机只记得住 App 开着的那些次）。
+    private var chargeHistoryLink: some View {
+        GlassCard(radius: LeapStyle.tileRadius) {
+            HStack(spacing: 12) {
+                Image(systemName: "bolt.batteryblock.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(LeapStyle.accent)
+                    .frame(width: 34, height: 34)
+                    .background(
+                        LeapStyle.accent.opacity(0.12),
+                        in: .rect(cornerRadius: 10, style: .continuous)
+                    )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("充电记录")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(LeapStyle.ink)
+                    Text(chargeHistorySubtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 8)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    private var chargeHistorySubtitle: String {
+        guard let stat = store.chargeYearStat, stat.energyKwh > 0 else {
+            return "官方充电明细与年度统计"
+        }
+        return "今年已充 \(Int(stat.energyKwh.rounded())) kWh · \(stat.count) 次"
     }
 
     // MARK: - 启停充电 / 解锁充电枪
