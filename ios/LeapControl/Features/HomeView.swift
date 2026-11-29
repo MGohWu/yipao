@@ -1279,7 +1279,19 @@ private struct VehicleHero<Badge: View>: View {
     /// 按车况叠出来的官方车图，没有就退回剪影。也充当 3D 加载期间的占位。
     @ViewBuilder
     private var staticVehicle: some View {
-        if let composition = store.carComposition {
+        if showsRealCarPhoto, let real = Self.realCarPhoto {
+            // 用户点名要的形态：默认 2D 用**内置实车图**——26 款 C10 曦露紫的官方渲染，
+            // 已抠掉背景（`RealCarC10Purple`）。官方分层插画再准也是「示意图」的气质，
+            // 实车图一眼就是「我的车」。顺带把冷启动体验也修了：不再等图层包下载，
+            // 资源在包里，首屏就有车。
+            layer(real)
+                .frame(maxWidth: .infinity)
+                // 高度给足（和 3D 画布同一档），而不是让它自适应内容：
+                // C10 没有官方 3D 包，ZStack 里常常只有这一层，若高度塌到图本身那么高，
+                // `heroFeather` 从 80% 起步的底部羽化就会把车轮吃掉。撑到 1.8 倍后
+                // 车落在画布中间一条，和 3D 车一个待遇，羽化区只在真正的空白上。
+                .frame(height: size * Self.staticHeightRatio)
+        } else if let composition = store.carComposition {
             // 三段是分开的：充电层夹在车身和充电口盖中间，充电中要逐帧换。
             // 每段都是同一张 1125×525 的画布，按同样规则缩放就自动对齐。
             ZStack {
@@ -1304,6 +1316,24 @@ private struct VehicleHero<Badge: View>: View {
                 .shadow(color: .black.opacity(colorScheme == .dark ? 0.4 : 0.14), radius: 22, y: 14)
         }
     }
+
+    /// 默认形态用内置实车图的条件：C10 系（c10 / b11）才有这张资源。
+    ///
+    /// 门窗有开着的例外：实车图是静态照片，说不出「哪扇门开着」——
+    /// 分层图能（它有每扇门的 open/close 图层，3D 也能）。所以门一开就把位置
+    /// 让回分层图；实在没有分层图（车型没适配）才继续用实车图。
+    private var showsRealCarPhoto: Bool {
+        guard CarTypeFamily.matches(store.session.selectedCarType, anyOf: ["c10", "b11"]) else {
+            return false
+        }
+        if openFocusPart != nil, store.carComposition != nil || store.carImage != nil {
+            return false
+        }
+        return true
+    }
+
+    /// 内置实车图。`UIImage(named:)` 系统自带缓存，每次取的代价可以忽略。
+    private static var realCarPhoto: UIImage? { UIImage(named: "RealCarC10Purple") }
 
     /// 官方图层是透明背景的宽幅图（1125×525），车本身只占中间一条。
     /// 按高度约束会缩得很小，所以让它按宽度铺开，和官方 App 一样占满整行。
