@@ -1099,13 +1099,38 @@ private struct VehicleHero<Badge: View>: View {
     /// 3D 渲不出来（车型资源不全、WebGL 挂了）就别再试，安心用 2D。
     @State private var is3DFailed = false
 
+    /// 开着的门/窗/尾门——也是「值得切 3D」的判据。
+    ///
+    /// 3D 车模这一页的默认形态是 **2D 车图**（省电、起得快、按车况换图层）。
+    /// 全部关着时 2D 已经把状态说清楚；有门窗没关才切 3D——开门动画比换图层直观，
+    /// 相机还会转过去对着开着的那个（`CarModel3DView.focusPart`）。
+    /// 优先级按「最想知道的」排：主驾门最先，然后副驾、后排、尾门，最后车窗。
+    private var openFocusPart: String? {
+        guard let state = store.state else { return nil }
+        if state.bool(.driverDoor) == true { return "LeftFront_Door" }
+        if state.bool(.passengerDoor) == true { return "RightFront_Door" }
+        if state.bool(.leftRearDoor) == true { return "LeftRear_Door" }
+        if state.bool(.rightRearDoor) == true { return "RightRear_Door" }
+        if state.trunkOpen == true { return "Trunk" }
+        if (state.leftFrontWindow ?? 0) > 0 { return "LeftFront_Window" }
+        if (state.rightFrontWindow ?? 0) > 0 { return "RightFront_Window" }
+        if (state.leftRearWindow ?? 0) > 0 { return "LeftRear_Window" }
+        if (state.rightRearWindow ?? 0) > 0 { return "RightRear_Window" }
+        return nil
+    }
+
+    /// 有门窗开着才亮 3D；全关着回到 2D。3D 没就绪/渲不出来时永远 2D。
+    private var shows3D: Bool { openFocusPart != nil }
+
     var body: some View {
         VStack(spacing: 10) {
             ZStack {
-                // 三层回退：能渲 3D 就渲 3D，其次按车况叠出来的官方车图，最后才是剪影。
+                // 三层回退：2D 车图是默认形态，门窗开着时叠上 3D（渲不出来就退回 2D），
+                // 两者都没有才是剪影。
                 if let root = store.carModelRoot, let param = store.carModel?.modelParam, !is3DFailed {
                     CarModel3DView(
                         root: root, param: param, assetAlias: store.carAssetAlias, state: store.state,
+                        focusPart: openFocusPart,
                         onReady: { withAnimation(.easeOut(duration: 0.35)) { is3DReady = true } },
                         onFailure: { is3DFailed = true; is3DReady = false },
                         // 3D 车的桌面卡片车图只能从这里来，包里没有 2D 图层可叠。
@@ -1125,15 +1150,21 @@ private struct VehicleHero<Badge: View>: View {
                     // （WebGL 会按新尺寸重排，车反而更小），所以把画布整体放大一点，
                     // 多出来的部分被卡片裁掉。1.16 是量出来的：再大车头会顶到卡片上沿。
                     .scaleEffect(1.16)
-                    .opacity(is3DReady ? 1 : 0)
+                    .opacity(shows3D && is3DReady ? 1 : 0)
+                    // 2D 形态下这层在底下藏着但还活着：不关手势的话，
+                    // 手指划过 2D 车图会转那台看不见的 3D，等真切过去时角度已经飞了。
+                    .allowsHitTesting(shows3D)
                     // 回调丢失的兜底在 CarModel3DView 里：从 newInit 真正调下去才计时。
                     // 原来这里从视图创建起算 8 秒，在设置页里刚打开开关时首页被盖着、
                     // 布局没跑，模型还没开始起就被判成失败了。
                 }
                 // 占位一直垫在底下：3D 渲不出来时（车型没适配、WebGL 挂了）
-                // 它就是最终画面，而不是留一块空白。3D 出来后盖在它上面。
-                staticVehicle.opacity(is3DReady ? 0 : 1)
+                // 它就是最终画面，而不是留一块空白。门窗开着且 3D 就绪时才让位。
+                staticVehicle.opacity(shows3D && is3DReady ? 0 : 1)
             }
+            // 门窗一开一关在 2D/3D 之间切换：两层交叉淡入淡出，
+            // 别让哪一帧两层都半透明叠出「两辆车」。
+            .animation(.smooth(duration: 0.45), value: shows3D)
             // 车直接站在画布上：没有卡片、没有描边。
             // 但**光有背景还不够**——3D 画布和 2D 图层都是矩形，边缘被硬切，
             // 叠在纯黑上就是一张「贴上去的图」。所以上下各羽化一段，让矩形边界消失，

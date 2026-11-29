@@ -18,6 +18,9 @@ struct CarModel3DView: UIViewRepresentable {
     var assetAlias: String?
     /// 当前车况。变了就往渲染器推一次。
     var state: VehicleState?
+    /// 要把相机转过去看的那扇门/窗（`LeftFront_Door` 这类渲染器自己的部件名）。
+    /// nil = 不转。只在值**变化**时转一次，用户手动拖过的角度不会被反复冲掉。
+    var focusPart: String?
     /// 首帧渲染出来的回调，用来把占位图撤掉。
     var onReady: () -> Void
     /// 渲染失败（车型资源不全、WebGL 起不来）时回调，让上层退回 2D。
@@ -69,6 +72,7 @@ struct CarModel3DView: UIViewRepresentable {
         context.coordinator.param = param
         context.coordinator.assetAlias = assetAlias
         context.coordinator.push(state: state)
+        context.coordinator.focus(on: focusPart)
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
@@ -259,6 +263,9 @@ struct CarModel3DView: UIViewRepresentable {
                 isModelLoaded = true
                 onReady()
                 replayLastState()
+                // 冷启动就有门开着：focusPart 在模型加载前就到了，
+                // focus(on:) 那时会因为没加载完而按下不表，这里补转。
+                applyFocusIfPossible()
             }
         }
 
@@ -402,6 +409,74 @@ struct CarModel3DView: UIViewRepresentable {
         private func replayLastState() {
             guard let commands = lastPushed else { return }
             webView?.evaluateJavaScript("window.controller(\(commands));")
+        }
+
+        // MARK: - 相机对准开着的门
+
+        /// 上次要求对准的部件。nil = 没要求。只在**值变化**时动相机：
+        /// 门开着期间车况每 10 秒推一次，要是每次都转，用户手动拖过的角度会被反复冲掉。
+        private var lastFocus: String?
+        /// 本次模型加载后是否已经转过了。换模型（换车）后要重转一次。
+        private var focusAppliedSinceLoad = false
+
+        func focus(on part: String?) {
+            guard part != lastFocus else { return }
+            lastFocus = part
+            focusAppliedSinceLoad = false
+            applyFocusIfPossible()
+        }
+
+        private func applyFocusIfPossible() {
+            // 能走到这里的两条路（updateUIView、模型首帧回调）都在页面加载完成之后，
+            // 不用再问 isLoading——问了反而会把「这一转」憋死在没有重试的死路上。
+            guard !focusAppliedSinceLoad, let lastFocus, isModelLoaded, let webView else { return }
+            focusAppliedSinceLoad = true
+            webView.evaluateJavaScript(Self.cameraFocusScript(for: lastFocus)) { [weak self] _, _ in
+                // 转完等一拍再截图：桌面卡片不该拿到转了一半的角度。
+                self?.scheduleSnapshot()
+            }
+        }
+
+        /// 把相机转到 `part`（渲染器自己的部件名，如 `LeftFront_Door`）所在的一侧。
+        ///
+        /// 相机方位角没有文档：LeapMore 的包装页按 `atan2(-x, -z)` 算，但那是它自己
+        /// 在自己那套参数下试出来的口径，直接抄有一半概率转到背面。所以这里
+        /// **先按那个口径转过去，再用相机实际落点自检**：转完读一次相机到目标的水平方向，
+        /// 不在这扇门这一侧就再翻 180°。两套口径总有一套是对的，自检负责选中它。
+        /// 找不到同名节点（车型没这套命名）就什么都不动，安静退场。
+        static func cameraFocusScript(for part: String) -> String {
+            """
+            (function () {
+              var v = window.viewer;
+              if (!v || !v.scene || !v.controls || !v.camera || !window.THREE) return;
+              var node = null;
+              v.scene.traverse(function (o) {
+                if (!node && o.name && String(o.name).indexOf("\(part)") >= 0) node = o;
+              });
+              if (!node) return;
+              var p = new window.THREE.Vector3();
+              node.getWorldPosition(p);
+              var t = (v.controls.target && v.controls.target.clone)
+                ? v.controls.target.clone() : new window.THREE.Vector3();
+              var d = p.sub(t);
+              d.y = 0;
+              if (d.lengthSq() < 0.01) return;
+              d.normalize();
+              var c = v.controls;
+              var theta = Math.atan2(-d.x, -d.z);
+              if (c.setThetaImmediately) { c.setThetaImmediately(theta); }
+              if (c.update) { c.update(); }
+              var cam = v.camera.position.clone().sub(t);
+              cam.y = 0;
+              if (cam.lengthSq() > 1e-6) {
+                cam.normalize();
+                if (cam.dot(d) < 0 && c.setThetaImmediately) {
+                  c.setThetaImmediately(theta + Math.PI);
+                  if (c.update) { c.update(); }
+                }
+              }
+            })();
+            """
         }
 
         static func commands(for state: VehicleState) -> String {
