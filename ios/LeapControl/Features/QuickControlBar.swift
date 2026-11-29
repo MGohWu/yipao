@@ -382,7 +382,7 @@ struct QuickControlBar: View {
 /// 控车条里的一个动作。
 ///
 /// 形态照官方 App：一枚圆形图标 + 下面一行小字。
-/// - 常态：玻璃圆底（带一圈描边）、深灰图标；
+/// - 常态：淡灰圆底（带一圈描边）、深灰图标；
 /// - 开启：**实心绿底、白色图标**，小字跟着变绿。
 ///
 /// 之前是「图标直接落在玻璃卡上、只在激活时换文字颜色」，一排看过去分不出谁开着，
@@ -404,6 +404,17 @@ struct QuickControlButton: View {
         highlighted ? .white : LeapStyle.ink.opacity(0.78)
     }
 
+    /// 常态是描边、激活是实心——和 `docs/UI-PROPOSAL.md` 里方向 G 的按键一个逻辑：
+    /// 平时只有一圈线，按下去被填满，扫一眼就知道哪几个是开着的。
+    ///
+    /// 3.27 回退 3.26 的玻璃圆实验：真机上（尤其 `glassEffectID` 挂在按钮外层、
+    /// 玻璃挂在内层圆上这种错位）常态圆渲染成一块发白的面，图标对比度也垮了。
+    /// 这排按钮是全页点得最多的控件，回到实底 + 描边这个验证过的样子；
+    /// 沉浸化交给背景光晕和玻璃卡去承担。
+    private var circleFill: Color {
+        highlighted ? LeapStyle.accent : LeapStyle.surface
+    }
+
     var body: some View {
         Button {
             taps += 1
@@ -414,24 +425,16 @@ struct QuickControlButton: View {
         } label: {
             VStack(spacing: 8) {
                 ZStack {
-                    // 3.26 沉浸化：常态从实底圆换成玻璃圆，背景的状态光晕从每颗按钮
-                    // 后面透上来；描边留着——玻璃和画布之间仍要一圈边界，
-                    // 否则整排看着发虚（原因见上面那段注释）。激活态维持实心绿，
-                    // 「开着」必须比「透」更响。
-                    if highlighted {
-                        Circle()
-                            .fill(LeapStyle.accent)
-                            .frame(width: 52, height: 52)
-                            .shadow(color: LeapStyle.accent.opacity(0.25), radius: 8, y: 2)
-                            .shadow(color: LeapStyle.accent.opacity(0.35), radius: 8, y: 3)
-                    } else {
-                        Circle()
-                            .frame(width: 52, height: 52)
-                            .leapGlass(.regular, in: Circle())
-                            .overlay {
-                                Circle().stroke(LeapStyle.hairline, lineWidth: 1)
-                            }
-                    }
+                    Circle()
+                        .fill(circleFill)
+                        .frame(width: 52, height: 52)
+                        .overlay {
+                            Circle().stroke(highlighted ? .clear : LeapStyle.hairline, lineWidth: 1)
+                        }
+                        .shadow(color: highlighted ? LeapStyle.accent.opacity(0.25) : .clear,
+                                radius: 8, y: 2)
+                        .shadow(color: highlighted ? LeapStyle.accent.opacity(0.35) : .clear,
+                                radius: 8, y: 3)
 
                     Image(systemName: systemImage)
                         .font(.system(size: 20, weight: .semibold))
