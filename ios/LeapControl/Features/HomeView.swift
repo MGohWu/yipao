@@ -1291,6 +1291,10 @@ private struct VehicleHero<Badge: View>: View {
                 // `heroFeather` 从 80% 起步的底部羽化就会把车轮吃掉。撑到 1.8 倍后
                 // 车落在画布中间一条，和 3D 车一个待遇，羽化区只在真正的空白上。
                 .frame(height: size * Self.staticHeightRatio)
+                // 3.30：换成斜前 45° 官图后按用户要求收了一点。45° 框比正侧方
+                // （2.74:1）更方，同宽铺开时车体块头明显变大，0.78 折回来正好
+                // 比正侧版还小一圈；底部自带的那条接地阴影也跟着收进光池里。
+                .scaleEffect(0.78)
         } else if let composition = store.carComposition {
             // 三段是分开的：充电层夹在车身和充电口盖中间，充电中要逐帧换。
             // 每段都是同一张 1125×525 的画布，按同样规则缩放就自动对齐。
