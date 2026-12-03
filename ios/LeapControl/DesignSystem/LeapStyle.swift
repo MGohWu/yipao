@@ -3,48 +3,40 @@ import UIKit
 
 /// 全局视觉语言。
 ///
-/// 这一版改成**中性画布 + 状态色**：界面本身只有灰阶，颜色只用来表达车在干什么
-/// （在充电 = 绿、异常 = 红、加热 = 橙）。这和 `stephenwang1011/leapauto` 的做法一致——
-/// 玻璃是承载车辆状态的容器，花花绿绿的背景会把车本身盖过去。
-///
-/// 画布：冷灰蓝（浅）/ 曜石黑（深），带一层很淡的光；卡片靠折射和边缘高光立起来，
-/// 不再靠彩色光晕。
+/// **3.32 特斯拉化重做**：中性无彩画布 + 哑光实底卡片 + 大圆角，层次全靠明度差和
+/// 一圈细描边；颜色只表达车在干什么（在充电 = 绿、异常 = 红、加热 = 橙）。
+/// 这套口径来自特斯拉 App——界面本身越安静，车和状态越立得住。
 enum LeapStyle {
     static let cardRadius: CGFloat = 28
     static let tileRadius: CGFloat = 24
 
     // MARK: - 配色
     //
-    // 五组色都是明暗两套。浅色版（2026-11-27 重做，用户选定「冷调科技白」方向）：
-    // 冷灰蓝画布 + 纯白卡片 + 蓝黑墨色，绿色只表达「有电在流动」。
-    // 深色版保持曜石黑不动。
-    //
-    // 注意：这些色同时被拿去画背景的极光。极光是大面积色块，用不了压暗的版本，
-    // 所以 `LeapBackground` 会按明暗各自混色，见那边的说明。
+    // 明暗两套都是**中性灰阶**，不带色相（特斯拉的特征：近黑画布 + 稍亮一档的
+    // 哑光卡片；白画布 + 纯白卡片）。之前冷调科技白的蓝灰底、玻璃折射这套全部退役。
 
     /// 强调色：充电绿。**只表示「有电在流动」**——充电中、刚充满、电量健康。
-    /// 浅色版压到 #0C8A4A：直接用亮绿（#12A150）在白底上当小号文字对比度只有 3.4:1，
-    /// 达不到 AA；压这一档既保住「绿」的鲜活，小字也读得清。
+    /// 浅色版压到 #0E8A4C 保 AA 对比度；深色版是特斯拉那种明快的能量绿。
     static let accent = adaptive(
-        light: Color(red: 0.047, green: 0.541, blue: 0.290),
-        dark: Color(red: 0.19, green: 0.82, blue: 0.35)
+        light: Color(red: 0.055, green: 0.541, blue: 0.298),
+        dark: Color(red: 0.20, green: 0.78, blue: 0.36)
     )
 
-    /// 卡片底色。暗色下比纯黑亮一档，卡片才浮得起来；浅色下就是纯白。
+    /// 卡片底色。深色 = #252528 哑光深灰（特斯拉卡片的明度）；浅色 = 纯白。
     static let surface = adaptive(
         light: Color.white,
-        dark: Color(red: 0.086, green: 0.086, blue: 0.094)
+        dark: Color(red: 0.145, green: 0.149, blue: 0.157)
     )
 
-    /// 链接色：只给「能点进去」的那几处（位置、充电上限）。冷调蓝。
+    /// 链接色：只给「能点进去」的那几处（位置、充电上限）。
     static let link = adaptive(
-        light: Color(red: 0.141, green: 0.392, blue: 0.784),
-        dark: Color(red: 0.24, green: 0.42, blue: 0.88)
+        light: Color(red: 0.11, green: 0.42, blue: 0.85),
+        dark: Color(red: 0.28, green: 0.52, blue: 0.95)
     )
 
-    /// 界面主色：墨。选中态、主按钮、Tab 用它。蓝黑（#101828），比暖黑更「科技」。
+    /// 界面主色：墨。近纯黑 / 近纯白，不带蓝相。
     static let ink = adaptive(
-        light: Color(red: 0.063, green: 0.094, blue: 0.157),
+        light: Color(red: 0.04, green: 0.04, blue: 0.05),
         dark: Color(red: 0.96, green: 0.96, blue: 0.97)
     )
 
@@ -54,10 +46,10 @@ enum LeapStyle {
         dark: Color(red: 1.0, green: 0.27, blue: 0.23)
     )
 
-    /// 冷色：蓝灰。位置、导航这类中性信息（#667085）。
+    /// 冷色：中性灰。位置、导航这类信息（特斯拉的次级文字就是这种无彩灰）。
     static let cool = adaptive(
-        light: Color(red: 0.40, green: 0.44, blue: 0.52),
-        dark: Color(red: 0.72, green: 0.70, blue: 0.66)
+        light: Color(red: 0.42, green: 0.43, blue: 0.45),
+        dark: Color(red: 0.62, green: 0.62, blue: 0.64)
     )
     /// 暖色：橙。座椅/方向盘加热。
     static let warm = adaptive(
@@ -70,7 +62,7 @@ enum LeapStyle {
         dark: Color(red: 1.0, green: 0.82, blue: 0.58)
     )
 
-    /// 除霜专用。不能用 `.primary`：深色模式下它是纯白，玻璃按钮被白色一染就成了亮底。
+    /// 除霜专用。
     static let frost = adaptive(
         light: Color(red: 0.055, green: 0.455, blue: 0.565),
         dark: Color(red: 0.42, green: 0.82, blue: 0.84)
@@ -78,14 +70,13 @@ enum LeapStyle {
 
     /// 「有值但不是当前重点」的填充。
     static let mutedFill = adaptive(
-        light: Color(red: 0.40, green: 0.44, blue: 0.51),
+        light: Color(red: 0.42, green: 0.43, blue: 0.45),
         dark: Color(white: 1.0).opacity(0.6)
     )
 
-    /// 首页那辆车的填充。不能用 `.primary`——浅色下会变成一整块纯黑剪影。
-    /// 冷调下车身是蓝黑（#2B3444），和墨色同族，不是纯黑。
+    /// 首页那辆车的填充（剪影兜底用）。中性深灰，不带蓝相。
     static let vehicleSilhouette = adaptive(
-        light: Color(red: 0.169, green: 0.204, blue: 0.267),
+        light: Color(red: 0.16, green: 0.16, blue: 0.17),
         dark: Color(red: 0.95, green: 0.94, blue: 0.91)
     )
 
@@ -98,17 +89,17 @@ enum LeapStyle {
     static let primaryLabel = Color(uiColor: .label)
     static let secondaryLabel = Color(uiColor: .secondaryLabel)
 
-    /// 玻璃降级后的边缘线。iOS 26 的液态玻璃自带边缘高光，低版本的毛玻璃没有，
-    /// 卡片和背景会糊成一片，得手动描一道。浅色随冷调画布走（#E4E7EC）。
+    /// 实底卡片的描边。深色 = 比卡片亮 8% 的白（哑光卡片靠这道边和画布分开）；
+    /// 浅色 = 中性浅灰。
     static let glassEdge = adaptive(
-        light: Color(red: 0.894, green: 0.906, blue: 0.925),
-        dark: Color.white.opacity(0.10)
+        light: Color(red: 0.90, green: 0.90, blue: 0.92),
+        dark: Color.white.opacity(0.08)
     )
 
-    /// 卡片里那条分隔线。比 `.quaternary` 更淡一点，成排卡片看着才不吵。
+    /// 卡片里那条分隔线。
     static let hairline = adaptive(
-        light: Color(red: 0.894, green: 0.906, blue: 0.925),
-        dark: Color(red: 0.14, green: 0.14, blue: 0.15)
+        light: Color(red: 0.91, green: 0.91, blue: 0.92),
+        dark: Color(red: 0.20, green: 0.20, blue: 0.21)
     )
 
     /// SwiftUI 没有直接声明明暗两套颜色的写法，绕一下 UIKit。
@@ -119,12 +110,14 @@ enum LeapStyle {
     }
 }
 
-/// 车辆主视觉背景：充电时偏薄荷、空调制热时偏暖，其余偏靛蓝。
+/// 车辆主视觉背景。
 ///
-/// 上一版是叠几个椭圆光晕，再往前是 MeshGradient 极光；这一版全部收掉，
-/// 只留「中性底色 + 一片顶光 + 一圈暗角」。理由和配色一致：底色越安静，
-/// 车模和卡片越立得住。
+/// **3.32 特斯拉化**：一块安静的哑光画布——深色是近黑（顶部一丝极淡的中性光），
+/// 浅色是近白微降。状态光晕（充电绿氛围）和暗角一并退役：特斯拉的界面里
+/// 背景从不表态，颜色全部让给卡片和车。
 struct LeapBackground: View {
+    /// 历史上是状态光晕的染色（充电绿/制热橙）。3.32 起不再渲染，参数保留
+    /// 是为了调用点不必改；将来想恢复氛围时在这里接回去即可。
     var tint: Color
     @Environment(\.colorScheme) private var colorScheme
 
@@ -133,87 +126,40 @@ struct LeapBackground: View {
     var body: some View {
         ZStack {
             if isDark { darkLayers } else { lightLayers }
-            // 车模身后那片淡色光晕：颜色跟车辆当前最显著的状态走（充电绿 / 制冷青 /
-            // 制暖橙 / 待机灰蓝）。玻璃卡是透的，这层光从卡后面透上来，
-            // 整页就像泡在同一个环境光里，而不是白纸上摆几张卡。
-            horizonGlow
-            vignette
         }
         .ignoresSafeArea()
-        .animation(.smooth(duration: 1.1), value: tint)
     }
 
-    /// 状态光晕。中心摆在车模那一带（y ≈ 0.36），半径盖到卡片区上沿；
-    /// 透明度压得很低——它是「氛围」，抢过车就是事故。
-    private var horizonGlow: some View {
-        RadialGradient(
-            colors: [tint.opacity(isDark ? 0.15 : 0.10), .clear],
-            center: .init(x: 0.5, y: 0.36),
-            startRadius: 60,
-            endRadius: 460
-        )
-    }
-
-    // MARK: - 深色：曜石黑 + 一片很淡的顶光
+    // MARK: - 深色：近黑 + 一丝顶光
 
     private var darkLayers: some View {
         ZStack {
-            LinearGradient(
-                colors: [
-                    Color.black,
-                    Color.black,
-                    Color.black
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            Color(red: 0.055, green: 0.055, blue: 0.063)
 
-            // 只留一片中性顶光。彩色极光会把车模盖住——车才是这一页的主角。
+            // 顶部一片极淡的中性光，让近黑不至于死平。透明度刻意压到 4%：
+            // 特斯拉的深色背景基本是平的，这里只求「有空气」不求「有光」。
             RadialGradient(
-                colors: [Color.white.opacity(0.05), .clear],
-                center: .init(x: 0.5, y: 0.06),
+                colors: [Color.white.opacity(0.04), .clear],
+                center: .init(x: 0.5, y: 0.04),
                 startRadius: 10,
-                endRadius: 380
+                endRadius: 420
             )
         }
     }
 
-    // MARK: - 浅色：冷灰蓝 + 顶部反射
-    //
-    // 2026-11-27 随「冷调科技白」主题一起重做：原来那层暖灰（黄相明显，
-    // 车主反馈「发旧」）换成冷灰蓝，白卡片落在上面才真的「白」。
+    // MARK: - 浅色：近白微降
 
     private var lightLayers: some View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color(red: 0.969, green: 0.976, blue: 0.984),
-                    Color(red: 0.953, green: 0.961, blue: 0.973),
-                    Color(red: 0.929, green: 0.941, blue: 0.957)
+                    Color(red: 0.988, green: 0.988, blue: 0.992),
+                    Color(red: 0.953, green: 0.953, blue: 0.961)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
-
-            // 顶部一层极淡的白，模拟屏幕边缘的反射，避免整片灰到底。
-            RadialGradient(
-                colors: [Color.white.opacity(0.7), .clear],
-                center: .init(x: 0.5, y: -0.05),
-                startRadius: 10,
-                endRadius: 480
-            )
         }
-    }
-
-    /// 暗角。四周压一点点，视觉重心收到中间。浅色下收得更轻——冷调画布
-    /// 本来就浅，压重了会显脏。
-    private var vignette: some View {
-        RadialGradient(
-            colors: [.clear, .clear, Color.black.opacity(isDark ? 0.0 : 0.06)],
-            center: .init(x: 0.5, y: 0.38),
-            startRadius: 80,
-            endRadius: 640
-        )
     }
 }
 

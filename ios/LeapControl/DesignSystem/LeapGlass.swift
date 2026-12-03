@@ -43,79 +43,63 @@ struct LeapGlass {
 // MARK: - 视图修饰
 
 extension View {
-    /// `glassEffect(_:in:)` 的跨版本版本。
-    @ViewBuilder
+    /// 卡片底。**3.32 特斯拉化：玻璃全面退役，一律实底。**
+    ///
+    /// 特斯拉 App 的卡片是哑光的深灰/纯白实底 + 大圆角，靠**明度差**和一圈极细描边
+    /// 立层次，不靠折射。玻璃那套「透出背景光」的前提（背景有光晕）也一并拆掉了
+    /// （见 `LeapBackground`），留着玻璃只会让卡片和画布糊成一片。
+    ///
+    /// 函数名不改：全 App 二十多处调用点都认这个名字，改名的收益配不上风险。
+    /// `tint` 保留——状态胶囊还要用它给实底染一层淡淡的状态色。
     func leapGlass(_ glass: LeapGlass = .regular, in shape: some Shape) -> some View {
-        if #available(iOS 26.0, *) {
-            glassEffect(glass.system, in: shape)
-        } else {
-            background {
-                ZStack {
-                    shape.fill(.ultraThinMaterial)
-                    // tint 的透明度在调用点就乘好了，这里直接铺，叠在毛玻璃上。
-                    if let tintColor = glass.tintColor {
-                        shape.fill(tintColor)
-                    }
+        background {
+            ZStack {
+                shape.fill(LeapStyle.surface)
+                if let tintColor = glass.tintColor {
+                    shape.fill(tintColor)
                 }
             }
-            .overlay {
-                shape.stroke(LeapStyle.glassEdge, lineWidth: 0.8)
-            }
+        }
+        .overlay {
+            shape.stroke(LeapStyle.glassEdge, lineWidth: 0.8)
         }
     }
 
-    /// `glassEffectID(_:in:)` 的跨版本版本。低版本没有玻璃融合，这个标识没有意义，原样返回。
-    @ViewBuilder
+    /// 历史上是 `glassEffectID`（玻璃融合时标识谁跟谁是一块）。
+    /// 3.32 玻璃退役后没有意义了，原样透传，调用点不用动。
     func leapGlassID(_ id: some Hashable & Sendable, in namespace: Namespace.ID) -> some View {
-        if #available(iOS 26.0, *) {
-            glassEffectID(id, in: namespace)
-        } else {
-            self
-        }
+        self
     }
 
-    /// `.buttonStyle(.glass)` / `.buttonStyle(.glassProminent)` 的跨版本版本。
-    /// 两个分支都尊重调用点的 `.tint(...)`，所以调用点不用改。
-    @ViewBuilder
+    /// 主按钮 / 次按钮。3.32 起也是实底：主按钮 = 强调色胶囊白字，
+    /// 次按钮 = 卡片底胶囊 + 描边。两个系统版本同一套，不再分 iOS 26 与否。
+    /// 调用点的 `.tint(...)` 照旧生效。
     func leapGlassButton(prominent: Bool = false) -> some View {
-        if #available(iOS 26.0, *) {
-            if prominent {
-                buttonStyle(.glassProminent)
-            } else {
-                buttonStyle(.glass)
-            }
-        } else {
-            buttonStyle(LeapFallbackGlassButtonStyle(prominent: prominent))
-        }
+        buttonStyle(LeapFlatButtonStyle(prominent: prominent))
     }
 }
 
 // MARK: - 容器
 
-/// `GlassEffectContainer` 的跨版本版本。
-/// 低版本没有玻璃融合可言，容器退化成纯透传——注意这意味着底部控车条那五个按钮
-/// 在 iOS 18 上是五块独立的毛玻璃，不会连成一条。
+/// 历史上是 `GlassEffectContainer` 的跨版本版本（把多块玻璃融成一条）。
+/// 3.32 玻璃退役后不再有融合可言，纯透传；保留类型是为了调用点不用动。
 struct LeapGlassContainer<Content: View>: View {
     var spacing: CGFloat
     @ViewBuilder var content: Content
 
     var body: some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) { content }
-        } else {
-            content
-        }
+        content
     }
 }
 
-// MARK: - 降级按钮样式
+// MARK: - 实底按钮样式
 
-/// iOS 26 以下的玻璃按钮。形状固定成胶囊，和系统 `.glass` 的默认形状保持一致。
-private struct LeapFallbackGlassButtonStyle: ButtonStyle {
+/// 3.32 特斯拉化后的统一按钮样式。形状固定胶囊，和旧版保持一致。
+private struct LeapFlatButtonStyle: ButtonStyle {
     var prominent: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        LeapFallbackGlassButtonBody(
+        LeapFlatButtonBody(
             prominent: prominent,
             isPressed: configuration.isPressed,
             label: configuration.label
@@ -123,9 +107,8 @@ private struct LeapFallbackGlassButtonStyle: ButtonStyle {
     }
 }
 
-/// 单拎一层 View 出来是为了读 `isEnabled`：`ButtonStyle` 本身不是 View，拿不到环境值，
-/// 而系统的玻璃按钮在 disabled 时是会自己压暗的（登录页的倒计时按钮全靠这个）。
-private struct LeapFallbackGlassButtonBody<Label: View>: View {
+/// 单拎一层 View 是为了读 `isEnabled`：`ButtonStyle` 本身不是 View，拿不到环境值。
+private struct LeapFlatButtonBody<Label: View>: View {
     @Environment(\.isEnabled) private var isEnabled
     var prominent: Bool
     var isPressed: Bool
@@ -138,11 +121,15 @@ private struct LeapFallbackGlassButtonBody<Label: View>: View {
                 if prominent {
                     Capsule().fill(.tint)
                 } else {
-                    Capsule().fill(.ultraThinMaterial)
+                    ZStack {
+                        Capsule().fill(LeapStyle.surface)
+                    }
                 }
             }
             .overlay {
-                Capsule().stroke(LeapStyle.glassEdge, lineWidth: 0.8)
+                if !prominent {
+                    Capsule().stroke(LeapStyle.glassEdge, lineWidth: 0.8)
+                }
             }
             .contentShape(.capsule)
             .opacity(isEnabled ? (isPressed ? 0.72 : 1) : 0.4)

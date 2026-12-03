@@ -1208,11 +1208,9 @@ private struct VehicleHero<Badge: View>: View {
         )
     }
 
-    /// 车所在的那一小块「地面」：环境光 + 地面光池 + 地平线 + 双层落影。
-    ///
-    /// 特斯拉那套观感的来源不是「车很大」，而是**车下面有一块被照亮的地**。
-    /// 正圆的 RadialGradient 做不到这一点——它在各方向上衰减一样，看起来像车后面挂了个灯泡。
-    /// 这里全部用压扁的椭圆：光贴着地面摊开，才读得出「地面」。
+    /// 车模的那块「地面」。3.32 特斯拉化：只留两层中性的接地阴影——
+    /// 环境光、彩色光池、地平线那套全拆了，特斯拉的车就是干干净净站在
+    /// 哑光画布上，靠一坨柔和的影子「落地」。
     ///
     /// 挂在 `.background` 里，不参与布局。
     private var heroGlow: some View {
@@ -1221,59 +1219,22 @@ private struct VehicleHero<Badge: View>: View {
             let height = proxy.size.height
             let groundY = height * 0.74
             ZStack {
-                // 环境光：车后方一团很淡的色，只负责把车和底色分开。
-                //
-                // 这里**不用 RadialGradient**：它的 startRadius/endRadius 是点值，不是归一化的，
-                // 塞进压扁的 Ellipse 里很难同时对上两个轴。纯色椭圆 + 大半径模糊就是光，
-                // 而且模糊半径可控，不会因为车型换了比例就走样。
-                Ellipse()
-                    .fill(ambientColor.opacity(colorScheme == .dark ? 0.17 : 0.12))
-                    .frame(width: width * 0.86, height: height * 0.60)
-                    .blur(radius: 42)
-                    .position(x: width / 2, y: height * 0.46)
-
-                // 地面光池：贴着地的一片亮。车「停」在这上面。
-                Ellipse()
-                    .fill(Color.white.opacity(colorScheme == .dark ? 0.14 : 0.60))
-                    .frame(width: width * 0.72, height: height * 0.17)
-                    .blur(radius: 24)
-                    .position(x: width / 2, y: groundY)
-
-                // 地平线：极淡的一道横光，把「地面」这件事点出来。两端化开，不是一条线。
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [.clear, ambientColor.opacity(colorScheme == .dark ? 0.22 : 0.16), .clear],
-                            startPoint: .leading, endPoint: .trailing
-                        )
-                    )
-                    .frame(width: width * 0.72, height: 1)
-                    .blur(radius: 2)
-                    .position(x: width / 2, y: groundY + height * 0.02)
-
                 // 远影：宽而淡，往四周散开。
                 Ellipse()
-                    .fill(Color.black.opacity(colorScheme == .dark ? 0.38 : 0.10))
+                    .fill(Color.black.opacity(colorScheme == .dark ? 0.40 : 0.10))
                     .frame(width: width * 0.62, height: max(16, height * 0.06))
                     .blur(radius: max(14, height * 0.06))
                     .position(x: width / 2, y: groundY + height * 0.05)
 
-                // 近影：窄而实，贴在车轮正下方。有这一层，车才不会像飘在光上。
+                // 近影：窄而实，贴在车轮正下方。
                 Ellipse()
-                    .fill(Color.black.opacity(colorScheme == .dark ? 0.5 : 0.16))
+                    .fill(Color.black.opacity(colorScheme == .dark ? 0.55 : 0.16))
                     .frame(width: width * 0.40, height: max(8, height * 0.028))
                     .blur(radius: max(5, height * 0.022))
                     .position(x: width / 2, y: groundY + height * 0.035)
             }
         }
         .allowsHitTesting(false)
-    }
-
-    /// 环境光的颜色：在充电给绿、制热给暖、其余给冷灰。
-    private var ambientColor: Color {
-        if store.state?.isCharging == true { return LeapStyle.accent }
-        if store.climateOn { return store.climateMode == .hot ? LeapStyle.warm : LeapStyle.cool }
-        return LeapStyle.cool
     }
 
     /// 按车况叠出来的官方车图，没有就退回剪影。也充当 3D 加载期间的占位。

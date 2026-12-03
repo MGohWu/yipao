@@ -73,6 +73,9 @@ struct OpenVehicleActionIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         SharedSettings.pendingWidgetAction = action.rawValue
+        // 真小组件按出来的：App 接手时按直控的信任口径处理（免 Face ID），
+        // 见 `pendingWidgetActionTrusted` 的说明。setter 会清标记，必须后置。
+        SharedSettings.pendingWidgetActionTrusted = true
         NotificationCenter.default.post(name: .leapWidgetAction, object: nil)
         return .result()
     }
@@ -338,6 +341,8 @@ enum WidgetControlRunner {
             // （`openAppWhenRun` 只能是编译期常量 false），用户看到的就是"按了没反应"。
             // 所以这里抛出去，由上面那层在卡片上写明原因。
             SharedSettings.pendingWidgetAction = action.rawValue
+            // 真小组件按的（只是扩展进程读不到钥匙串）：App 接手时按直控口径处理。
+            SharedSettings.pendingWidgetActionTrusted = true
             throw WidgetControlUnavailable.noOperationPassword
         }
 
@@ -664,6 +669,7 @@ extension SharedSettings {
 
     private static let pendingActionKey = "pendingWidgetAction"
     private static let pendingActionAtKey = "pendingWidgetActionAt"
+    private static let pendingActionTrustedKey = "pendingWidgetActionTrusted"
 
     /// 按下之后到 App 接手之间，这条动作还算不算数。
     ///
@@ -694,14 +700,34 @@ extension SharedSettings {
             }
             defaults?.set(newValue, forKey: pendingActionKey)
             defaults?.set(Date.now, forKey: pendingActionAtKey)
+            // 信任标记只在「可信来源」写动作时一并置位（见 pendingWidgetActionTrusted），
+            // 这里是通用 setter，清掉它：谁走通用入口写动作，谁就没有可信背书。
+            defaults?.set(false, forKey: pendingActionTrustedKey)
         }
     }
 
-    /// 动作和它的时间戳一起抹掉。**两个键必须一起清**：只清动作留下时间戳，
-    /// 下一条动作要是写失败了，读到的会是一个配着旧时间戳的空值。
+    /// 这条挂起动作是不是**真小组件/真快捷方式按出来的**。
+    ///
+    /// 区分它只为一件事：`leapcontrol://action?a=…` 这个 scheme 在 Info.plist 里是
+    /// 公开注册的，别的 App、Safari 链接、快捷指令都能伪造出一模一样的 URL，App 侧
+    /// 分辨不出来——所以深链进来的动作必须走完整验证。但小组件意图
+    /// （`OpenVehicleActionIntent`）和长按图标快捷方式是在**本进程/App Group**里
+    /// 寄存动作的，别的 App 伪造不了这个标记（App Group 的 defaults 外人写不进）。
+    /// 这两类来源和小组件扩展的直控路径（`VehicleControlIntent`）面对的是同一双手——
+    /// 「已经解锁了手机的车主」，直控那条路早就认定这双手够了，App 这条路没理由更严。
+    ///
+    /// 所以：可信来源 + 开了直控 + 存过操作密码 → App 接手时直接下发，不再弹 Face ID。
+    static var pendingWidgetActionTrusted: Bool {
+        get { defaults?.bool(forKey: pendingActionTrustedKey) ?? false }
+        set { defaults?.set(newValue, forKey: pendingActionTrustedKey) }
+    }
+
+    /// 动作、时间戳、信任标记一起抹掉。**三个键必须一起清**：
+    /// 留下任何一个都可能和下一条动作错配。
     private static func discardPendingWidgetAction() {
         defaults?.removeObject(forKey: pendingActionKey)
         defaults?.removeObject(forKey: pendingActionAtKey)
+        defaults?.removeObject(forKey: pendingActionTrustedKey)
     }
 }
 

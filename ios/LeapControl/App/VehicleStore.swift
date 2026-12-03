@@ -712,7 +712,17 @@ final class VehicleStore {
         consumePendingWidgetAction()
     }
 
-    /// 卡片按钮在未开启「直接控车」时会把动作交回 App，这里接手并走完整验证流程。
+    /// 卡片按钮把动作交回 App 时接手。**可信来源直发，可疑深链走完整验证。**
+    ///
+    /// 两条进路（判定见 `SharedSettings.pendingWidgetActionTrusted`）：
+    /// - **可信**：小组件意图（`OpenVehicleActionIntent`）或长按图标快捷方式寄存的。
+    ///   它们面对的是「已经解锁了手机的车主」，和小组件扩展的直控路径
+    ///   （`VehicleControlIntent`，用存好的操作密码直接下发、不弹任何验证）是同一双手、
+    ///   同一档信任——App 这条路没理由更严。所以只要开了直控且存过密码，直接下发，
+    ///   **不再弹 Face ID**（否则小卡片每按一次都跳 App + 指纹，体验就被抵消了）。
+    /// - **不可信**：`leapcontrol://action?a=…` 深链。scheme 是公开注册的，
+    ///   别的 App、Safari 链接、「打开 URL」快捷指令都构造得一模一样，App 分辨不出，
+    ///   所以必须清掉前台验证、重新过一遍 Face ID / 操作密码。
     ///
     /// 调用前请确保车况是新的：方向敏感的动作照 `state` 取反，
     /// 入口一般走 `refreshThenConsumePendingAction`，`bootstrap()` 里则是刚 `refresh()` 过。
@@ -724,19 +734,21 @@ final class VehicleStore {
         // 留着也只留一分钟（`pendingWidgetActionWindow`）：没登录的人得先走完登录，
         // 走得慢就过期了，这是对的——那条动作已经不是他此刻要的了。
         guard session.isLoggedIn else { return }
+        // 先取信再清动作：清动作的 setter 会把信任标记一起抹掉（三个键同生共死）。
+        let trusted = SharedSettings.pendingWidgetActionTrusted
         SharedSettings.pendingWidgetAction = nil
         guard let action = WidgetAction(rawValue: raw) else { return }
-        // **这条动作一律重新验证一次。**
-        //
-        // 动作是从 `leapcontrol://action?a=…` 进来的，而这个 scheme 在 Info.plist 里
-        // 是公开注册的：别的 App、Safari 里一个链接、用户自己绑在侧边按钮上的
-        // 「打开 URL」快捷指令，构造出来的 URL 和卡片发的一模一样，`onOpenURL`
-        // 分辨不出来。App 已经在前台时更直接——不清这一下，`verifiedPassword`
-        // 还在，指令就静默发出去了，一次验证都不弹。
-        //
-        // 走卡片这条路本来就承诺「由 App 走完整的 Face ID + 操作密码流程」
-        // （见 `WidgetAction.deepLink`），所以这里多验一次不算加戏。
-        endForegroundVerification()
+
+        if trusted, SharedSettings.widgetControlEnabled,
+           let saved = passwordStore.read(), !saved.isEmpty {
+            // 可信 + 直控口径成立：等同小组件直控。`verifiedPassword` 走正常生命周期
+            // （退后台即作废），后续操作在同一个前台窗口里也不必再验。
+            verifiedPassword = saved
+        } else {
+            // **这条动作一律重新验证一次。**深链伪造的场景说明见上；
+            // 可信但没存密码的（换了手机还没重新存），`perform` 自然会落到操作密码弹窗。
+            endForegroundVerification()
+        }
         switch action {
         case .lock: perform(.lock())
         case .unlock: perform(.unlock())

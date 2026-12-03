@@ -32,6 +32,8 @@ enum QuickAction {
     static func stash(_ item: UIApplicationShortcutItem) -> Bool {
         guard let action = action(for: item) else { return false }
         SharedSettings.pendingWidgetAction = action.rawValue
+        // 长按图标快捷方式是系统菜单，别的 App 伪造不了：和小组件同一信任档。
+        SharedSettings.pendingWidgetActionTrusted = true
         return true
     }
 }
