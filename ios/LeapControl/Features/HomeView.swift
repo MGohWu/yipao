@@ -296,7 +296,10 @@ struct HomeView: View {
     /// 无障碍字号维持 2×2：四张一行的话每张只剩一百出头，大字号塞不下。
     private var statusGrid: some View {
         LazyVGrid(
-            columns: (isWideLayout ? 4 : 2).map { _ in GridItem(.flexible(), spacing: 10) },
+            columns: Array(
+                repeating: GridItem(.flexible(), spacing: 10),
+                count: isWideLayout ? 4 : 2
+            ),
             spacing: 10
         ) {
             if store.windowsControllable {
