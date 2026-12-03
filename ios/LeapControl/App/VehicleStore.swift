@@ -1677,9 +1677,17 @@ final class VehicleStore {
         // 充电计划保存的批量指令优先——一次密码覆盖整批。
         let batch = pendingChargeBatch
         guard batch != nil || pendingCommand != nil else { return }
+        // 写进钥匙串之前先看一眼标记：这一步之后「能不能直控」可能刚刚翻成 true。
+        let directControlWasOff = !SharedSettings.hasSavedOperationPassword
         if remember, !passwordStore.write(password) {
             // 存不进钥匙串就直说，别让用户以为记住了、下次又被要求手输。
             show(text: "密码这次没能记住", detail: "钥匙串写入失败")
+        }
+        // 首次存进密码的这一刻，桌面卡片本该立刻把按钮从「打开 App」换成「直接下发」，
+        // 但 widget 的画面是系统缓存的，不主动刷就一直是旧的——用户明明刚设置完，
+        // 按下去还是跳 App，看不出任何区别，只会当这个功能是坏的。
+        if remember, directControlWasOff, SharedSettings.hasSavedOperationPassword {
+            LeapWidgets.reloadVehicleSurfaces()
         }
         // 不管记不记，这次前台内不再重复问。
         verifiedPassword = password

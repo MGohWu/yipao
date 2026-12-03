@@ -338,20 +338,33 @@ struct WidgetControlSetupView: View {
                     }
 
                     GlassCard {
-                        Toggle(isOn: $store.widgetControlEnabled) {
-                            Label {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("卡片直接控车")
-                                    Text("关闭时先打开 App 完成验证")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Toggle(isOn: $store.widgetControlEnabled) {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("卡片直接控车")
+                                        Text("关闭时先打开 App 完成验证")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                } icon: {
+                                    Image(systemName: "bolt.shield.fill")
                                 }
-                            } icon: {
-                                Image(systemName: "bolt.shield.fill")
                             }
+                            .tint(LeapStyle.accent)
+                            .disabled(!store.widgetControlEnabled && !store.hasSavedPassword)
+                            // 把「直控现在到底生没生效」说清楚：直控要开关和操作密码两个条件，
+                            // 缺一个卡片按钮就还是「打开 App」那条路——设置页之外没有任何
+                            // 地方能看出差的是哪个，这里就是那个地方。
+                            Label(
+                                store.hasSavedPassword
+                                    ? "已存操作密码：桌面卡片按钮直接控车，不打开 App"
+                                    : "未存操作密码：在 App 内完成一次控车并保持勾选「记住密码」，之后卡片按钮即可直接控车",
+                                systemImage: store.hasSavedPassword ? "checkmark.seal.fill" : "exclamationmark.circle"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(store.hasSavedPassword ? LeapStyle.accent : LeapStyle.caution)
                         }
-                        .tint(LeapStyle.accent)
-                        .disabled(!store.widgetControlEnabled && !store.hasSavedPassword)
                     }
 
                     Label {

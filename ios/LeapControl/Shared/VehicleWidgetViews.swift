@@ -360,10 +360,15 @@ private struct MediumVehicleView: View {
             Spacer(minLength: 2)
 
             let failure = WidgetControlFeedback.recentFailure
-            Text(failure ?? snapshot.headline)
+            // 直控没生效时把原因顶在这行小字上：不说的话，用户看到的只是
+            // 「按了按钮跳进 App」，不知道差的是一次「记住密码」还是那个开关，
+            // 多半会当成坏了。
+            let directControlHint = WidgetControlRunner.canDispatchDirectly
+                ? nil : "未开启直控 · 按钮将打开 App"
+            Text(failure ?? directControlHint ?? snapshot.headline)
                 .font(.system(size: 10))
                 .foregroundStyle(
-                    failure != nil || snapshot.needsAttention
+                    failure != nil || directControlHint != nil || snapshot.needsAttention
                         ? AnyShapeStyle(LeapPalette.caution)
                         : AnyShapeStyle(.tertiary)
                 )
@@ -430,10 +435,13 @@ private struct LargeVehicleView: View {
             // 状态和「多久前」拼成一句：这一行右边只剩这么点地方，两句话分不开摆。
             // 失败时不拼时间——那一刻要说的是「刚才那下没成」，几分钟前的车况不相干。
             let failure = WidgetControlFeedback.recentFailure
-            Text(failure ?? "\(snapshot.headline) · \(snapshot.freshnessCompact)")
+            // 同中卡：直控没生效就直说，别让人对着「一按就进 App」的按钮猜原因。
+            let directControlHint = WidgetControlRunner.canDispatchDirectly
+                ? nil : "未开启直控 · 按钮将打开 App"
+            Text(failure ?? directControlHint ?? "\(snapshot.headline) · \(snapshot.freshnessCompact)")
                 .font(.caption)
                 .foregroundStyle(
-                    failure != nil || snapshot.needsAttention
+                    failure != nil || directControlHint != nil || snapshot.needsAttention
                         ? AnyShapeStyle(LeapPalette.caution)
                         : AnyShapeStyle(.secondary)
                 )
