@@ -58,6 +58,12 @@ jobs:
         run: |
           set -euo pipefail
           ls -d /Applications/Xcode*.app || true
+          # 探测每个 Xcode 的版本号：Xcode_27*.app 命名直观，但裸名 Xcode.app
+          # 装的是哪版只有读了 version.plist 才知道（它可能就是 iOS 27 SDK）。
+          for x in /Applications/Xcode*.app; do
+            v="$(defaults read "$x/Contents/version.plist" CFBundleShortVersionString 2>/dev/null || echo '?')"
+            echo "$x -> $v"
+          done
           latest="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1 || true)"
           if [ -z "$latest" ]; then
             latest="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)"
