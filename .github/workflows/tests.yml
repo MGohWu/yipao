@@ -31,18 +31,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 和出包那条保持同一套 Xcode 选择逻辑：镜像里的 27 preview 会被 `sort -V` 挑中，
-      # 它对 Swift 6 的严格检查更凶，容易把能编过的代码编挂。
-      - name: 选择 Xcode 26
+      # 3.33 起和出包那条一致：优先 Xcode 27（iOS 27 SDK），为 iPhone Duo 适配。
+      # 测试用同一套 SDK 跑，出的问题才是发布版会出的。机器上没有 27 时退回 26。
+      - name: 选择 Xcode（优先 27）
         run: |
           set -euo pipefail
-          latest="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)"
+          ls -d /Applications/Xcode*.app || true
+          latest="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -z "$latest" ]; then
+            latest="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)"
+          fi
           if [ -z "$latest" ]; then
             latest="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           fi
           echo "使用 $latest"
           sudo xcode-select -s "$latest"
           xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
 
       - name: 安装 xcodegen
         run: |

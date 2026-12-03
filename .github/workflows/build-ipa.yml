@@ -50,19 +50,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 优先 Xcode 26：这个 App 用到了 iOS 26 的 API（`MKMapItem(location:address:)`），
-      # 而镜像里同时装了 27 的 preview 和 16.x，`sort -V | tail -1` 会挑到 27 preview，
-      # 那个版本对 Swift 6 的严格检查更凶，容易把能编过的代码编挂。
-      - name: 选择 Xcode 26
+      # 3.33 起优先 Xcode 27（iOS 27 SDK）：iPhone Duo 的适配——导航栏/控件自动
+      # 移到屏幕一侧、状态栏环形化等折叠屏新形态，只对「用 iOS 27 SDK 构建」的 App
+      # 生效（特斯拉那种右侧竖排控件就是这么来的）。当年避开 27 是因为 preview 版
+      # 对 Swift 6 检查更凶；现在为适配值得切，编不过就修。机器上没有 27 时退回 26。
+      - name: 选择 Xcode（优先 27）
         run: |
           set -euo pipefail
-          latest="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)"
+          ls -d /Applications/Xcode*.app || true
+          latest="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -z "$latest" ]; then
+            latest="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)"
+          fi
           if [ -z "$latest" ]; then
             latest="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           fi
           echo "使用 $latest"
           sudo xcode-select -s "$latest"
           xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
 
       - name: 安装 xcodegen
         run: |
