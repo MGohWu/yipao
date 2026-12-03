@@ -375,17 +375,72 @@ struct VehicleSnapshot: Codable, Equatable, Sendable {
 struct SnapshotStore: Sendable {
     /// App Group 标识。
     ///
-    /// **优先读 Info.plist 里的 `YPAppGroup`**：这个字符串是编译进二进制的常量，而 App Group
-    /// 又必须在开发者账号里注册过、且主 App 与小组件两条 entitlement 完全一致，重签一份别人
-    /// 构建的 IPA 时几乎一定要换名字。让它可被 Info.plist 覆盖，重签工具改 plist 就能对齐，
-    /// 不用回头改源码重编。两处都没有时退回工程默认值。
+    /// **候选顺序：Info.plist 的 `YPAppGroup` → provisioning profile 里的组 → 工程默认值。**
+    /// 每个候选都先用 `containerURL` 验一遍——名字必须在 entitlement 里才开得出容器——
+    /// 第一个开得出容器的赢。
+    ///
+    /// 为什么要验：重签工具（SideStore/Sideloadly 这类）换证书时会把它注册的新组写进
+    /// entitlement，但**不会去改 Info.plist**。`YPAppGroup` 还是构建时烙进去的旧名，两边
+    /// 对不上时 `UserDefaults(suiteName:)` 和 `containerURL` 会静默变成 nil/空——App 与扩展
+    /// 从此各说各话：App 侧一切正常（钥匙串走运行时探测，登录态、操作密码都在），扩展侧
+    /// 却永远读不到「已存密码」标记，桌面卡片按钮就一直渲染成「打开 App」版。换手机换证书
+    /// 重签之后直控失灵，根子就在这儿。
+    ///
+    /// 退路是**签进包里的 provisioning profile**：开发签名（含免费个人证书签的侧载包）都嵌
+    /// 一份 `embedded.mobileprovision`，里面 Entitlements 段记着当前这份签名真正注册过的
+    /// App Group。主 App 的 bundle 里有这文件；小组件扩展自己没有，但它的 bundle 就躺在
+    /// 主 App 的 `PlugIns/` 里，往上两级能读到同一份。App 和扩展各自解析，读到的是同一份
+    /// profile，结论一致。App Store 分发没有 profile，但那种场景 `YPAppGroup` 一定验得过，
+    /// 走不到退路。
     static let appGroup: String = {
+        let candidates = groupCandidates()
+        for candidate in candidates
+        where FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: candidate) != nil {
+            return candidate
+        }
+        return candidates.last ?? "group.ab6938971b3fa793.1"
+    }()
+
+    private static func groupCandidates() -> [String] {
+        var candidates: [String] = []
         if let override = Bundle.main.object(forInfoDictionaryKey: "YPAppGroup") as? String,
            !override.isEmpty {
-            return override
+            candidates.append(override)
         }
-        return "group.ab6938971b3fa793.1"
-    }()
+        candidates.append(contentsOf: provisioningProfileGroups())
+        candidates.append("group.ab6938971b3fa793.1")
+        var seen = Set<String>()
+        return candidates.filter { seen.insert($0).inserted }
+    }
+
+    /// profile 里登记的 App Group。profile 是 CMS 签名的 plist，直接找 xml 段解析——
+    /// 这里只想要里面写的事实，不负责验签。
+    private static func provisioningProfileGroups() -> [String] {
+        guard let url = provisioningProfileURL,
+              let data = try? Data(contentsOf: url),
+              let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8))
+        else { return [] }
+        let plistData = data.subdata(in: start.lowerBound..<end.upperBound)
+        guard let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let groups = entitlements["com.apple.security.application-groups"] as? [String]
+        else { return [] }
+        return groups
+    }
+
+    private static var provisioningProfileURL: URL? {
+        if let own = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") {
+            return own
+        }
+        // 扩展进程：Bundle.main 是 .appex，主 App 的 bundle 在上两级
+        // （…/LeapControl.app/PlugIns/LeapWidget.appex → …/LeapControl.app）。
+        let hostApp = Bundle.main.bundleURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let candidate = hostApp.appendingPathComponent("embedded.mobileprovision")
+        return FileManager.default.fileExists(atPath: candidate.path) ? candidate : nil
+    }
     /// 车辆状态卡片（小/中/大 + 三种锁屏样式）。
     static let widgetKind = "LeapVehicleWidget"
     /// 只管锁车的单功能卡片（仅小尺寸）。

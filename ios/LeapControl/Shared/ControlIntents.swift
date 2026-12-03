@@ -405,16 +405,21 @@ enum WidgetControlRunner {
     /// 两个条件缺一不可：用户在设置里开了「卡片直接控车」，且本机确实存过操作密码。
     /// 开着开关却没存密码是能出现的（换了手机、或点过「忘记已保存的操作密码」），
     /// 这时按钮必须退回"打开 App"那条路，而不是发一条注定被拒的请求。
-    /// **不能在这里读钥匙串。** 操作密码那条是 `WhenUnlockedThisDeviceOnly`，
-    /// 设备锁着就读不到；而锁屏底部两个控件正是在设备锁着时渲染的，
-    /// 一读就必然算出「发不出去」，按钮永远渲染成链接——表现是
-    /// 「锁屏上点一下，进了 App，没控车」。
     ///
-    /// 所以这里只看两个**锁屏也读得到**的东西：开关，和「存过密码」那个标记
-    /// （标记本身不敏感，密码始终留在钥匙串里）。真正下发时才去读钥匙串，
-    /// 那时读不到就抛错并写到卡片上，不会静默。
+    /// 「存过密码」看两处：先是 App Group 里那个**锁屏也读得到**的标记（标记本身不
+    /// 敏感，密码始终留在钥匙串里）；标记读不到时再**直接探一次钥匙串**。补这条兜底
+    /// 是因为换手机换证书重签之后 App Group 可能整个失效（entitlement 换了新组、
+    /// Info.plist 还烙着旧名，见 `SnapshotStore.appGroup`）——标记永远传不过来，直控
+    /// 会永远判 false，表现就是「设置都对、按下去还是跳 App」。而操作密码那条钥匙串
+    /// 项是「首次解锁后可读」（`AfterFirstUnlockThisDeviceOnly`，重签迁移见
+    /// `OperationPasswordStore.write`），扩展进程自己就读得到，也不经过 App Group，
+    /// 重签搞不坏它。
+    ///
+    /// 保留标记当第一判据还有一个原因：刚重启、还没解锁过一次的设备上钥匙串读不到，
+    /// 那个窗口里锁屏控件的渲染靠标记撑着（App 能正常打开，标记一定已写好）。
     static var canDispatchDirectly: Bool {
-        SharedSettings.widgetControlEnabled && SharedSettings.hasSavedOperationPassword
+        SharedSettings.widgetControlEnabled
+            && (SharedSettings.hasSavedOperationPassword || OperationPasswordStore().hasPassword)
     }
 
     static func command(
