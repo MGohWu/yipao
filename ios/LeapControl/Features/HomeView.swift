@@ -82,9 +82,17 @@ struct HomeView: View {
     @State private var path = NavigationPath()
     @Namespace private var glassNamespace
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// iPhone Duo 适配：7.6 寸内屏宽约 650pt，是 **regular 宽度**。
+    /// 单列全宽布局在那种宽度上会显得稀散（卡片拉得老长），宽屏下要换构图。
+    /// 外屏（5.4 寸 ≈ 390pt）仍是 compact，一切照旧。
+    @Environment(\.horizontalSizeClass) private var hSizeClass
 
     /// 到了无障碍字号，横排的东西基本都放不下了，几处布局要换成竖排。
     private var isAccessibilitySize: Bool { dynamicTypeSize.isAccessibilitySize }
+
+    /// 宽屏构图（iPhone Duo 内屏 / 将来任何 ≥600pt 宽的形态）。
+    /// 无障碍字号下不启用——那套排版本来就要尽量竖着排。
+    private var isWideLayout: Bool { hSizeClass == .regular && !isAccessibilitySize }
 
     private var state: VehicleState? { store.state }
 
@@ -167,6 +175,10 @@ struct HomeView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, headerTopInset)
                         .padding(.bottom, 10)
+                        // iPhone Duo 内屏（650pt 级）之外的更宽形态，内容收进居中主列，
+                        // 不让卡片无限摊开。Duo 内屏上这个上限不起作用——那里靠
+                        // 车图铺宽 + 状态卡四连排把宽度用掉。
+                        .frame(maxWidth: 720)
                         .frame(minHeight: proxy.size.height, alignment: .top)
                     }
                     .scrollIndicators(.hidden)
@@ -279,10 +291,12 @@ struct HomeView: View {
         return state.expectedMileage.map(String.init) ?? "--"
     }
 
-    /// 2×2 状态卡。每一张都能点：车门车窗、胎压两个开弹窗，行程和位置进下一级页面。
+    /// 状态卡。窄屏 2×2；**宽屏（iPhone Duo 内屏）一行四张**——
+    /// 特斯拉在 Duo 上就是这么摆的：一排紧凑的方形状态块，宽度才不被浪费。
+    /// 无障碍字号维持 2×2：四张一行的话每张只剩一百出头，大字号塞不下。
     private var statusGrid: some View {
         LazyVGrid(
-            columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+            columns: (isWideLayout ? 4 : 2).map { _ in GridItem(.flexible(), spacing: 10) },
             spacing: 10
         ) {
             if store.windowsControllable {
