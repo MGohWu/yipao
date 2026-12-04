@@ -1258,7 +1258,7 @@ private struct VehicleHero<Badge: View>: View {
             ForEach(0..<3, id: \.self) { row in
                 Capsule()
                     .fill(LeapStyle.secondaryLabel.opacity(0.30 - Double(row) * 0.08))
-                    .frame(width: 46 - row * 13, height: 3)
+                    .frame(width: CGFloat(46 - row * 13), height: 3)
             }
         }
         .padding(.trailing, 8)
