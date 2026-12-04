@@ -10,6 +10,11 @@ import SwiftUI
 /// （停完要重新插枪或上车操作才能继续），不摆在明面上，避免手掌擦一下就停掉一晚上的充电。
 /// 展开之后再问一次，文案和充电页保持一致。
 ///
+/// 结束态（`chargeState == 2` 且枪还没拔）多摆一颗「解锁充电枪」：那张卡还挂在首页，
+/// 说明枪仍插着——车主多半就站在车边，正是拔不下枪要解锁的时刻，不该逼他再钻进充电页
+/// （那儿一直有这个入口，3.38 之前首页没有）。确认文案照抄充电页，包括那句
+/// 「车辆不上报解锁结果」的实话。
+///
 /// 剩余时间的来源有优先级：
 /// 1. 车自己报的剩余分钟（`chargeRemainMinutes`）——最准，直接信；
 /// 2. 没有就按「还差多少度 ÷ 当前功率」估，度数用 `ChargeRecorder` 学出来的
@@ -33,6 +38,7 @@ struct ChargingCard: View {
     /// 「结束充电」是否已展开。默认收起——见类型注释。
     @State private var showStopAction = false
     @State private var confirmingStop = false
+    @State private var confirmingUnlock = false
 
     /// 目标电量。车没报就按 100% 算。
     private var target: Int { min(100, max(1, state.chargeLimit ?? 100)) }
@@ -99,6 +105,13 @@ struct ChargingCard: View {
             }
             progressBar
             footer
+
+            // 结束态的解锁入口。充电中不给：解锁和充电互斥，充电页也是这么摆的
+            // （插着枪没在充才出现）。老车型（S01/T03）不给：cmdid 192 的依据全来自
+            // 数字口径的车，见 `LeapCommand.unlockChargingGun`。
+            if finished, supportsUnlock {
+                unlockAction
+            }
 
             // 展开后才占高度：收起时卡片和原来一模一样，不因为多了个入口变高。
             if showStopAction, !finished {
@@ -210,6 +223,43 @@ struct ChargingCard: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
             }
+        }
+    }
+
+    /// 结束态能不能摆「解锁充电枪」。判据同充电页：legacy 车型（S01/T03）没有
+    /// cmdid 192 的已验证样本，摆出来大概率是点了等不到车端任何反应。
+    private var supportsUnlock: Bool {
+        !CarTypeFamily.isLegacyFamily(store.session.selectedCarType)
+    }
+
+    /// 「解锁充电枪」。中性灰底——它不像停充那样不可撤回（解锁了没拔，枪会自己
+    /// 重新锁上，或下次插枪即恢复），够不上红色警示的分量；但仍然是动车的动作，
+    /// 先问一句。文案（含「车辆不上报解锁结果」那句实话）与充电页逐字一致。
+    private var unlockAction: some View {
+        Button {
+            confirmingUnlock = true
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "lock.open.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                Text(store.isSendingCommand ? "正在解锁…" : "解锁充电枪")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .foregroundStyle(LeapStyle.secondaryLabel)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 11)
+            .background(
+                LeapStyle.secondaryLabel.opacity(0.08),
+                in: .rect(cornerRadius: 12, style: .continuous)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(store.isSendingCommand)
+        .confirmationDialog("解锁充电枪？", isPresented: $confirmingUnlock, titleVisibility: .visible) {
+            Button("解锁", role: .destructive) { store.unlockChargingGun() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("解锁后充电线可以被直接拔下。车辆不上报解锁结果，发出后无法确认是否生效。")
         }
     }
 
