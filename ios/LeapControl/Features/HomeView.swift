@@ -179,6 +179,9 @@ struct HomeView: View {
                         // 不让卡片无限摊开。Duo 内屏上这个上限不起作用——那里靠
                         // 车图铺宽 + 状态卡四连排把宽度用掉。
                         .frame(maxWidth: 720)
+                        // 展开/合上时整列重排（状态卡 2×2 ↔ 4 连排、主列宽度变化）
+                        // 平滑过渡，和车的驶入动画同一拍。
+                        .animation(.smooth(duration: 0.5), value: isWideLayout)
                         .frame(minHeight: proxy.size.height, alignment: .top)
                     }
                     .scrollIndicators(.hidden)
@@ -1116,6 +1119,20 @@ private struct VehicleHero<Badge: View>: View {
     /// 3D 渲不出来（车型资源不全、WebGL 挂了）就别再试，安心用 2D。
     @State private var is3DFailed = false
 
+    /// 车是否已驶入画面。冷启动和「展开折叠屏」各播一次：车从画布右缘驶入、
+    /// 轻微过冲刹停——正好落进原地等着的那两坨落影里（影子不跟车走，见 heroGlow）。
+    @State private var heroArrived = false
+    @Environment(\.horizontalSizeClass) private var hSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// 入场弹簧：0.65 秒里带一点过冲，是「刹停」的手感，不是匀速滑轨。
+    private static var entranceSpring: Animation {
+        .spring(response: 0.65, dampingFraction: 0.72)
+    }
+    /// 入场起点：画布外右侧。900pt 保证从 375pt 的小屏到 650pt 的 Duo 内屏，
+    /// 起始都完全在场外（小屏上多滑的距离换来的是更快的表观车速，方向一致）。
+    private static var entranceDistance: CGFloat { 900 }
+
     /// 开着的门/窗/尾门——也是「值得切 3D」的判据。
     ///
     /// 3D 车模这一页的默认形态是 **2D 车图**（省电、起得快、按车况换图层）。
@@ -1182,6 +1199,13 @@ private struct VehicleHero<Badge: View>: View {
             // 门窗一开一关在 2D/3D 之间切换：两层交叉淡入淡出，
             // 别让哪一帧两层都半透明叠出「两辆车」。
             .animation(.smooth(duration: 0.45), value: shows3D)
+            // 驶入动画挂在 offset 上：offset 不改布局 frame，heroFeather 的 mask
+            // 仍按原 bounds 裁剪——场外那部分天然被裁掉，车是「从画布右缘探进
+            // 来」，不是整辆悬在页面外等出发。
+            .offset(x: heroArrived ? 0 : Self.entranceDistance)
+            // 速度线挂在 overlay 上、不随 offset 走：车驶入时它们在画布右缘陪跑，
+            // 车到位后原地渐隐、向右飘出——像被甩在车后。
+            .overlay(alignment: .trailing) { speedLines }
             // 车直接站在画布上：没有卡片、没有描边。
             // 但**光有背景还不够**——3D 画布和 2D 图层都是矩形，边缘被硬切，
             // 叠在纯黑上就是一张「贴上去的图」。所以上下各羽化一段，让矩形边界消失，
@@ -1198,12 +1222,51 @@ private struct VehicleHero<Badge: View>: View {
                 is3DReady = false
                 is3DFailed = false
             }
+            // 开屏：每次冷启动播一次。纯视觉，0.65 秒，不挡任何交互。
+            .onAppear {
+                if reduceMotion {
+                    heroArrived = true
+                } else {
+                    withAnimation(Self.entranceSpring) { heroArrived = true }
+                }
+            }
+            .onChange(of: hSizeClass) { old, new in
+                // 小屏 → 大屏（展开）：车重新驶入一次——展开是「换了一块画布」，
+                // 让主视觉重新登场，而不是把小屏的构图生硬拉宽。
+                // 合上（regular→compact）不处理：系统自己的收合过渡已经够忙，
+                // 再叠一段滑出只会乱。
+                guard old == .compact, new == .regular, !reduceMotion else { return }
+                // 先瞬移回场外再驶入。**不能同一渲染周期里连设两次**：
+                // SwiftUI 会把中间的 false 合并掉，车根本回不去——必须跨一帧。
+                heroArrived = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(60))
+                    withAnimation(Self.entranceSpring) { heroArrived = true }
+                }
+            }
 
             badges
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 2)
         .padding(.bottom, 2)
+    }
+
+    /// 车到位前，画布右缘陪跑的三条速度线。全部中性色：纯动效，不带任何状态语义。
+    private var speedLines: some View {
+        VStack(alignment: .trailing, spacing: 12) {
+            ForEach(0..<3, id: \.self) { row in
+                Capsule()
+                    .fill(LeapStyle.secondaryLabel.opacity(0.30 - Double(row) * 0.08))
+                    .frame(width: 46 - row * 13, height: 3)
+            }
+        }
+        .padding(.trailing, 8)
+        .opacity(heroArrived ? 0 : 1)
+        .offset(x: heroArrived ? 60 : 0)
+        .animation(.smooth(duration: 0.35), value: heroArrived)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     /// 车模的上下羽化。
@@ -1251,6 +1314,9 @@ private struct VehicleHero<Badge: View>: View {
                     .position(x: width / 2, y: groundY + height * 0.035)
             }
         }
+        // 影子原地等车：入场前先淡淡地在，车驶入刹停时它跟着 spring 加深到正常值
+        // ——「停进车位」的感觉主要靠这一下。
+        .opacity(heroArrived ? 1 : 0.15)
         .allowsHitTesting(false)
     }
 
