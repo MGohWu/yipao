@@ -1156,6 +1156,16 @@ private struct VehicleHero<Badge: View>: View {
     /// 有门窗开着才亮 3D；全关着回到 2D。3D 没就绪/渲不出来时永远 2D。
     private var shows3D: Bool { openFocusPart != nil }
 
+    /// 要不要在实车图上画充电线：枪插着就画——充电中、充完没拔、预约等待都是。
+    /// 判据兜底用 `isCharging`：充电中枪必然插着，即使这台车不报枪连接位。
+    /// 只对实车图分支生效（分图层插画有自己的充电图层，3D 有自己的充电口）。
+    private var showsChargeCable: Bool {
+        guard let state = store.state else { return false }
+        return state.chargeGunConnected == true || state.isCharging
+    }
+
+    private var cableIsCharging: Bool { store.state?.isCharging == true }
+
     var body: some View {
         VStack(spacing: 10) {
             ZStack {
@@ -1339,6 +1349,14 @@ private struct VehicleHero<Badge: View>: View {
                 // （2.74:1）更方，同宽铺开时车体块头明显变大，0.78 折回来正好
                 // 比正侧版还小一圈；底部自带的那条接地阴影也跟着收进光池里。
                 .scaleEffect(0.78)
+                // 3.40：插枪时叠一条充电线（特斯拉式）。锚点换算对齐这张图的
+                // 实测包围盒和上面的 0.78——换图、改缩放时 `ChargingCable` 里的
+                // 常量要一起改。
+                .overlay {
+                    if showsChargeCable {
+                        ChargingCable(charging: cableIsCharging)
+                    }
+                }
         } else if let composition = store.carComposition {
             // 三段是分开的：充电层夹在车身和充电口盖中间，充电中要逐帧换。
             // 每段都是同一张 1125×525 的画布，按同样规则缩放就自动对齐。
@@ -1391,6 +1409,116 @@ private struct VehicleHero<Badge: View>: View {
         Image(uiImage: image)
             .resizable()
             .scaledToFit()
+    }
+
+    /// 插枪时叠在实车图上的充电线：特斯拉式的那一笔——从左后翼子板的充电口
+    /// 垂下来、落地后向左蜿蜒出画，像从画面外的桩上拖过来。
+    ///
+    /// **坐标换算**：实车图的布局 frame（宽铺满、高 1.8 倍）和它 scaledToFit
+    /// 后的内容矩形不是一回事，后者还要乘 `staticVehicle` 的 0.78 缩放。充电口的
+    /// 归一化坐标 (0.88, 0.45) 是对着图量出来的（C10 快慢充口都在左后翼子板）。
+    /// **换车图、改 0.78、改宽高比，三处要一起对齐**，否则枪会插到别的地方。
+    private struct ChargingCable: View {
+        /// 充电中（品牌绿 + 能量流动画）；插着枪没在充（中性灰、静止）。
+        var charging: Bool
+
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @State private var dashPhase: CGFloat = 0
+        @State private var pulse = false
+
+        private static let portX: CGFloat = 0.88
+        private static let portY: CGFloat = 0.45
+        private static let imageAspect: CGFloat = 1102.0 / 477.0
+        private static let carScale: CGFloat = 0.78
+
+        private var cableColor: Color {
+            charging ? LeapStyle.accent : LeapStyle.secondaryLabel.opacity(0.45)
+        }
+
+        var body: some View {
+            GeometryReader { proxy in
+                let w = proxy.size.width
+                let h = proxy.size.height
+                let carW = min(w, Self.imageAspect * h) * Self.carScale
+                let carH = carW / Self.imageAspect
+                let port = CGPoint(
+                    x: w / 2 + carW * (Self.portX - 0.5),
+                    y: h / 2 + carH * (Self.portY - 0.5)
+                )
+                // 落点压在底部羽化区里：线的落地段会被 heroFeather 化开，
+                // 正好像融进地面阴影，不用自己再做接头。
+                let groundY = h * 0.86
+                let cable = cablePath(port: port, groundY: groundY)
+
+                ZStack {
+                    // 线本体。
+                    cable.stroke(
+                        cableColor,
+                        style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round)
+                    )
+                    if charging {
+                        // 一圈柔光：只在充电中亮。
+                        cable.stroke(
+                            LeapStyle.accent.opacity(0.5),
+                            style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round)
+                        )
+                        .blur(radius: 5)
+                        // 流动的短虚线：dashPhase 匀速平移，读作「电正在流进去」。
+                        cable.stroke(
+                            Color.white.opacity(0.9),
+                            style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [3, 11], dashPhase: dashPhase)
+                        )
+                    }
+                    // 枪头：口上一颗小胶囊，方向顺着线入射的角度。
+                    Capsule()
+                        .fill(cableColor)
+                        .frame(width: 9, height: 17)
+                        .rotationEffect(.degrees(-20))
+                        .position(x: port.x + 1, y: port.y - 3)
+                    if charging {
+                        // 充电口上的呼吸光圈。
+                        Circle()
+                            .stroke(LeapStyle.accent.opacity(pulse ? 0.55 : 0), lineWidth: 2)
+                            .frame(width: 26, height: 26)
+                            .position(port)
+                    }
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear { startEffects() }
+            .onChange(of: charging) { _, _ in startEffects() }
+        }
+
+        /// 虚线流动 + 光圈呼吸。只在充电中且未开「减弱动态」时播；
+        /// 状态切换后（插枪等待 → 开始充电）重挂一次。
+        private func startEffects() {
+            guard charging, !reduceMotion else { return }
+            withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) {
+                dashPhase += 14
+            }
+            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
+                pulse = true
+            }
+        }
+
+        private func cablePath(port: CGPoint, groundY: CGFloat) -> Path {
+            Path { p in
+                p.move(to: port)
+                // 从充电口垂下来：控制点先往外再收，垂坠感。
+                p.addCurve(
+                    to: CGPoint(x: port.x - 34, y: groundY),
+                    control1: CGPoint(x: port.x + 8, y: (port.y + groundY) / 2 + 14),
+                    control2: CGPoint(x: port.x + 14, y: groundY - 18)
+                )
+                // 落地后向左蜿蜒出画。
+                p.addCurve(
+                    to: CGPoint(x: -60, y: groundY + 8),
+                    control1: CGPoint(x: port.x - 120, y: groundY + 26),
+                    control2: CGPoint(x: port.x - 210, y: groundY - 18)
+                )
+            }
+        }
     }
 
     /// 充电层。充电中是 14–18 帧的循环动画（充电线一段段亮起来），
