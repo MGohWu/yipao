@@ -1426,10 +1426,12 @@ private struct VehicleHero<Badge: View>: View {
         @State private var dashPhase: CGFloat = 0
         @State private var pulse = false
 
-        private static let portX: CGFloat = 0.88
-        private static let portY: CGFloat = 0.45
-        private static let imageAspect: CGFloat = 1102.0 / 477.0
-        private static let carScale: CGFloat = 0.78
+        // 计算属性而不是存储型 static：`VehicleHero` 是泛型，泛型里不让写
+        // 存储型 static（同 `staticHeightRatio` 当年的坑）。
+        private static var portX: CGFloat { 0.88 }
+        private static var portY: CGFloat { 0.45 }
+        private static var imageAspect: CGFloat { 1102.0 / 477.0 }
+        private static var carScale: CGFloat { 0.78 }
 
         private var cableColor: Color {
             charging ? LeapStyle.accent : LeapStyle.secondaryLabel.opacity(0.45)
