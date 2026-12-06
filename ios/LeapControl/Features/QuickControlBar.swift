@@ -78,7 +78,7 @@ struct QuickControlBar: View {
     /// 一行摆几个。9 项全支持时收起 4 个、展开后再摆两行（4 + 1）。
     private static let rowCapacity = 4
     /// 圆钮从 44 放大到 52 之后，一行按 80 算才装得下。
-    private static let rowHeight: CGFloat = 80
+    private static let rowHeight: CGFloat = 100
     private static let rowSpacing: CGFloat = 8
     /// 展开状态存哪儿。**换过一次 key**：老 key 下默认值是「收起」，于是不充电时
     /// 第二排也一直藏着，只剩一颗「更多控制」——那本来只是给充电时腾地方用的。
@@ -160,6 +160,8 @@ struct QuickControlBar: View {
         let showExtraRows = overflow && expanded
         let rowCount = 1 + (showExtraRows ? extraRows.count : 0)
 
+        // 3.42 外层是特斯拉那条横向长条玻璃卡：全宽、大圆角，里面一排
+        // 「圆钮 + 右侧名称」（见 `QuickControlButton`）。
         LeapGlassContainer(spacing: 10) {
             VStack(spacing: 6) {
                 GeometryReader { proxy in
@@ -239,7 +241,7 @@ struct QuickControlBar: View {
 
     private func slot(_ control: QuickControl, width: CGFloat) -> some View {
         controlButton(control)
-            .frame(width: width, height: 76)
+            .frame(width: width, height: 100)
             .contentShape(
                 .dragPreview,
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -384,21 +386,20 @@ struct QuickControlBar: View {
 
 /// 控车条里的一个动作。
 ///
-/// **3.41 重写：照特斯拉控车 App 的方形圆角卡片形态。**
-/// 原来是「一枚圆形图标 + 下面一行小字」——圆钮阵列，激活时实心绿底、白图标。
-/// 一排 4 颗圆球并排，扫过去分不出谁开着，而且圆底和玻璃卡之间没有边界，整块发虚。
+/// **3.42 重写：照特斯拉控车 App 的「长条玻璃卡 + 一排圆钮 + 右侧名称」。**
+/// 3.41 那版是「方形圆角卡片 + 图标在上名称在下」——方向错了：把用户给的特斯拉
+/// 参考图量了一遍（像素分析），那是一条**横向长条玻璃卡**（高约 155px），里面一排
+/// **圆形按钮**（直径约 100px），每个圆钮**右边**配一行名称文字——不是 4 个独立方格。
+/// 方格版做出来确实不像，换回圆钮 + 名称在右。
 ///
-/// 特斯拉那套是**方形圆角卡片**：每项一个独立的卡片格，图标在上、名称在下，
-/// 卡片本身就是边界——常态是实底+描边，激活时整卡被品牌色填满、图标变白。
-/// 这套比圆钮好读两件事：一是「这是一项功能」（方格比圆钮更像一个条目），
-/// 二是「哪几项开着」（填满的方格比填满的圆更容易数）。而且方格铺满一行时
-/// 宽度是整数倍，没有圆钮那种「4 颗球 + 4 段空隙」的碎节奏。
+/// 圆钮形态：常态中性实底 + hairline 描边；激活时整颗被品牌绿填满、图标变白，
+/// 名称跟着变绿。和 3.40 那条充电线是同一套「长条卡片」语言，也比方格更贴特斯拉。
 ///
 /// 圆钮时代留下的 `.leapGlassID` 迁移保留：拖拽排序、玻璃联动不受影响。
 struct QuickControlButton: View {
     var title: String
     var systemImage: String
-    /// 激活态：整卡被品牌色填满、图标变白。常态：实底 + 描边。
+    /// 激活态：整颗圆被品牌绿填满、图标变白。常态：中性实底 + 描边。
     var highlighted: Bool = false
     var accessibilityValue: String?
     var action: () -> Void
@@ -412,23 +413,17 @@ struct QuickControlButton: View {
         highlighted ? .white : LeapStyle.ink
     }
 
-    /// 方格卡片的底色。常态是实底（不是玻璃）+ 一圈 hairline 描边；
-    /// 激活时整格被品牌绿填满——「这项开着」由卡片本身说，不再靠图标颜色。
+    /// 圆钮底色。常态中性实底 + hairline 描边；激活时整颗被品牌绿填满。
     ///
     /// 3.27 回退过一次玻璃圆（真机上常态圆渲染成发白的面、图标对比度垮了），
-    /// 3.41 换方格后这个教训更该记：**底必须是实的**。这排是全页点得最多的控件，
-    /// 沉浸化交给背景光晕和玻璃卡，不往这排上放。
-    private var cardFill: Color {
+    /// 这排是全页点得最多的控件，**底必须是实的**——沉浸化交给背景光晕和玻璃卡。
+    private var circleFill: Color {
         highlighted ? LeapStyle.accent : LeapStyle.surface
     }
 
-    private var cardStroke: Color {
-        highlighted ? .clear : LeapStyle.hairline
-    }
-
-    /// 激活时卡片压一层品牌色的投影——填满的方格要「浮」在背景上，
-    /// 光靠颜色区分不够，尤其在深色模式下绿底和深色背景对比不明显。
-    private var cardShadow: Color {
+    /// 激活时压一层品牌色投影：填满的圆要「浮」在长条卡上，光靠颜色区分不够，
+    /// 深色模式下绿底和深色背景对比不明显。
+    private var circleShadow: Color {
         highlighted ? LeapStyle.accent.opacity(0.30) : .clear
     }
 
@@ -440,35 +435,32 @@ struct QuickControlButton: View {
             ControlHaptic.tap()
             action()
         } label: {
-            VStack(spacing: 7) {
-                // 方格卡片：图标在上、名称在下。**宽度由 slot 给**，这里只给高。
+            HStack(spacing: 10) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(cardFill)
+                    Circle()
+                        .fill(circleFill)
+                        .frame(width: 92, height: 92)
                         .overlay {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(cardStroke, lineWidth: 1)
+                            Circle().stroke(highlighted ? .clear : LeapStyle.hairline, lineWidth: 1)
                         }
-                        .shadow(color: cardShadow, radius: 8, y: 3)
+                        .shadow(color: circleShadow, radius: 8, y: 3)
 
                     Image(systemName: systemImage)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.system(size: 28, weight: .semibold))
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(glyphColor)
                         .symbolEffect(.bounce, value: taps)
                         .contentTransition(.symbolEffect(.replace))
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
 
+                // 名称在圆钮右边。激活时跟着变绿——圆钮填满、名称变色，两处一起说「开着」。
                 Text(title)
-                    .font(.system(size: 11, weight: highlighted ? .semibold : .regular))
-                    .tracking(0.3)
-                    .foregroundStyle(highlighted ? .white : LeapStyle.ink)
+                    .font(.system(size: 13, weight: highlighted ? .semibold : .regular))
+                    .tracking(0.4)
+                    .foregroundStyle(highlighted ? LeapStyle.accent : LeapStyle.ink)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 2)
             .contentShape(.rect)
         }
@@ -488,10 +480,9 @@ private struct QuickControlPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                Circle()
                     .fill(LeapStyle.accent.opacity(configuration.isPressed ? 0.14 : 0))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
+                    .frame(width: 96, height: 96)
                     .offset(y: -8)
             }
             .scaleEffect(configuration.isPressed ? 0.92 : 1)
