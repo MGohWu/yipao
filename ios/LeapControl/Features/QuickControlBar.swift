@@ -78,7 +78,7 @@ struct QuickControlBar: View {
     /// 一行摆几个。9 项全支持时收起 4 个、展开后再摆两行（4 + 1）。
     private static let rowCapacity = 4
     /// 圆钮从 44 放大到 52 之后，一行按 80 算才装得下。
-    private static let rowHeight: CGFloat = 100
+    private static let rowHeight: CGFloat = 58
     private static let rowSpacing: CGFloat = 8
     /// 展开状态存哪儿。**换过一次 key**：老 key 下默认值是「收起」，于是不充电时
     /// 第二排也一直藏着，只剩一颗「更多控制」——那本来只是给充电时腾地方用的。
@@ -241,7 +241,7 @@ struct QuickControlBar: View {
 
     private func slot(_ control: QuickControl, width: CGFloat) -> some View {
         controlButton(control)
-            .frame(width: width, height: 100)
+            .frame(width: width, height: 58)
             .contentShape(
                 .dragPreview,
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -386,16 +386,22 @@ struct QuickControlBar: View {
 
 /// 控车条里的一个动作。
 ///
-/// **3.42 重写：照特斯拉控车 App 的「长条玻璃卡 + 一排圆钮 + 右侧名称」。**
-/// 3.41 那版是「方形圆角卡片 + 图标在上名称在下」——方向错了：把用户给的特斯拉
-/// 参考图量了一遍（像素分析），那是一条**横向长条玻璃卡**（高约 155px），里面一排
-/// **圆形按钮**（直径约 100px），每个圆钮**右边**配一行名称文字——不是 4 个独立方格。
-/// 方格版做出来确实不像，换回圆钮 + 名称在右。
+/// **3.43 重写：扁平图标 + 下方文字，去掉大圆底板。**
+/// 3.42 做成了 92pt 的大圆钮 + 右侧名称——真机上（用户实测截图）整行被撑满、
+/// 名称被挤到圆与导航条之间、比例完全失衡。教训：参考图的控件是**小图标**，
+/// 不是小卡片，照像素量出来的「直径 100px」是原图 1280 宽的尺度，换算到 iPhone
+/// 390pt 宽只剩约 30pt，不是 92pt。
 ///
-/// 圆钮形态：常态中性实底 + hairline 描边；激活时整颗被品牌绿填满、图标变白，
-/// 名称跟着变绿。和 3.40 那条充电线是同一套「长条卡片」语言，也比方格更贴特斯拉。
+/// 新形态照特斯拉真实 App（参考图底部那排闪灯/鸣笛/启动/通风）：
+/// **纯图标，没有底板**，图标 25pt、名称 11pt 在下，一格 44pt 触控区起步。
+/// 依据 Apple HIG（`dickwu/apple-design-skill`）：移动端控件默认 44×44pt、
+/// 最小 28×28pt；**控件间距和尺寸同等重要**；图标要和相邻文字同字重、
+/// 同一套视觉语言；小字不低于 11pt、不用 light/thin 字重。
 ///
-/// 圆钮时代留下的 `.leapGlassID` 迁移保留：拖拽排序、玻璃联动不受影响。
+/// 激活态只换颜色：图标与名称一起变品牌绿——这是特斯拉的做法，也是 HIG
+/// 「用样式而不是尺寸区分状态」的意思。
+///
+/// `.leapGlassID` 保留：拖拽排序、玻璃联动不受影响。
 struct QuickControlButton: View {
     var title: String
     var systemImage: String
@@ -409,23 +415,20 @@ struct QuickControlButton: View {
     /// Bool 从 false 翻到 true 之后，第二次按就没有「变化」可触发了。
     @State private var taps = 0
 
+    /// 图标颜色。常态是近墨色（不是纯黑，留一点层次），激活是品牌绿。
+    /// 深色模式下 `LeapStyle.ink` 已经是近白，对比够（HIG：文本 4.5:1）。
     private var glyphColor: Color {
-        highlighted ? .white : LeapStyle.ink
+        highlighted ? LeapStyle.accent : LeapStyle.ink.opacity(0.92)
     }
 
-    /// 圆钮底色。常态中性实底 + hairline 描边；激活时整颗被品牌绿填满。
-    ///
-    /// 3.27 回退过一次玻璃圆（真机上常态圆渲染成发白的面、图标对比度垮了），
-    /// 这排是全页点得最多的控件，**底必须是实的**——沉浸化交给背景光晕和玻璃卡。
-    private var circleFill: Color {
-        highlighted ? LeapStyle.accent : LeapStyle.surface
+    /// 名称颜色。激活跟着变绿、字重加一档；常态次要灰。
+    private var labelColor: Color {
+        highlighted ? LeapStyle.accent : LeapStyle.secondaryLabel
     }
 
-    /// 激活时压一层品牌色投影：填满的圆要「浮」在长条卡上，光靠颜色区分不够，
-    /// 深色模式下绿底和深色背景对比不明显。
-    private var circleShadow: Color {
-        highlighted ? LeapStyle.accent.opacity(0.30) : .clear
-    }
+    /// 图标光学尺寸。25pt 是「44pt 触控区 + 11pt 名称」这个格子里视觉重量正好
+    /// 的一档——参考图那排图标约占格宽的 1/3，比 20pt 更醒目、比 28pt 不抢字。
+    private static var glyphSize: CGFloat { 25 }
 
     var body: some View {
         Button {
@@ -435,33 +438,26 @@ struct QuickControlButton: View {
             ControlHaptic.tap()
             action()
         } label: {
-            HStack(spacing: 10) {
-                ZStack {
-                    Circle()
-                        .fill(circleFill)
-                        .frame(width: 92, height: 92)
-                        .overlay {
-                            Circle().stroke(highlighted ? .clear : LeapStyle.hairline, lineWidth: 1)
-                        }
-                        .shadow(color: circleShadow, radius: 8, y: 3)
+            // 图标在上、名称在下，全部居中。整格 ≥44pt（HIG 触控下限），
+            // 没有底板——激活靠颜色说话。
+            VStack(spacing: 5) {
+                Image(systemName: systemImage)
+                    .font(.system(size: Self.glyphSize, weight: .medium))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(glyphColor)
+                    .symbolEffect(.bounce, value: taps)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(height: 30)
 
-                    Image(systemName: systemImage)
-                        .font(.system(size: 28, weight: .semibold))
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(glyphColor)
-                        .symbolEffect(.bounce, value: taps)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-
-                // 名称在圆钮右边。激活时跟着变绿——圆钮填满、名称变色，两处一起说「开着」。
                 Text(title)
-                    .font(.system(size: 13, weight: highlighted ? .semibold : .regular))
-                    .tracking(0.4)
-                    .foregroundStyle(highlighted ? LeapStyle.accent : LeapStyle.ink)
+                    .font(.system(size: 11, weight: highlighted ? .medium : .regular))
+                    .tracking(0.2)
+                    .foregroundStyle(labelColor)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 2)
+            .frame(maxWidth: .infinity)
+            .frame(height: 58)
             .contentShape(.rect)
         }
         .disabled(disabled)
@@ -476,16 +472,18 @@ struct QuickControlButton: View {
 ///
 /// 首页这些按钮很多是「按一下、等车响应」的，没有即时反馈会让人以为没点到，
 /// 于是连按三四下。缩放 + 底色是给手指的确认，不是装饰。
+/// 按下反馈：整格轻微缩小 + 一层极淡的品牌色，抬手即散。
+///
+/// **只在按压时出现**，常态一格底板都没有——3.42 那版常驻大圆底正是用户实测
+/// 反馈的「太大、比例不合理」的来源。反馈靠力度和瞬间性，不靠占地。
 private struct QuickControlPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background {
-                Circle()
-                    .fill(LeapStyle.accent.opacity(configuration.isPressed ? 0.14 : 0))
-                    .frame(width: 96, height: 96)
-                    .offset(y: -8)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(LeapStyle.accent.opacity(configuration.isPressed ? 0.12 : 0))
             }
-            .scaleEffect(configuration.isPressed ? 0.92 : 1)
-            .animation(.spring(response: 0.3, dampingFraction: 0.62), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.spring(response: 0.28, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
