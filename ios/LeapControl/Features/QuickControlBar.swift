@@ -77,8 +77,9 @@ enum QuickControl: String, CaseIterable, Identifiable {
 struct QuickControlBar: View {
     /// 一行摆几个。9 项全支持时收起 4 个、展开后再摆两行（4 + 1）。
     private static let rowCapacity = 4
-    /// 圆钮从 44 放大到 52 之后，一行按 80 算才装得下。
-    private static let rowHeight: CGFloat = 58
+    /// 一行的高度。3.44 从 58 放到 62：图标与文字之间留了 7pt 的呼吸，
+    /// 整格跟着长一点，两排之间才不会挤。
+    private static let rowHeight: CGFloat = 62
     private static let rowSpacing: CGFloat = 8
     /// 展开状态存哪儿。**换过一次 key**：老 key 下默认值是「收起」，于是不充电时
     /// 第二排也一直藏着，只剩一颗「更多控制」——那本来只是给充电时腾地方用的。
@@ -241,7 +242,7 @@ struct QuickControlBar: View {
 
     private func slot(_ control: QuickControl, width: CGFloat) -> some View {
         controlButton(control)
-            .frame(width: width, height: 58)
+            .frame(width: width, height: 62)
             .contentShape(
                 .dragPreview,
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -401,6 +402,14 @@ struct QuickControlBar: View {
 /// 激活态只换颜色：图标与名称一起变品牌绿——这是特斯拉的做法，也是 HIG
 /// 「用样式而不是尺寸区分状态」的意思。
 ///
+/// **3.44 柔化**：3.43 上机后用户反馈「按键看上去有点生硬」。生硬不是尺寸问题，
+/// 是四件小事叠起来：① 25pt + `medium` + 近墨色实心，没有底板托着，一个个像
+/// 贴在画布上的黑块；② 图标与文字只隔 5pt，挤成一体；③ 激活时颜色是瞬变，
+/// 绿一下子砸上去；④ 按压 0.94 + 快弹簧，弹得太脆。
+/// 对应收成：24pt + `regular` + 0.85 透明 + 单色渲染（不叠多层灰阶），
+/// 图标文字间距 7pt、整格 62pt，**颜色切换补 0.24s 平滑过渡**，
+/// 按压改 0.96 + 更软的弹簧。原则：柔和来自「渐变和留白」，不是「变细变淡」。
+///
 /// `.leapGlassID` 保留：拖拽排序、玻璃联动不受影响。
 struct QuickControlButton: View {
     var title: String
@@ -415,10 +424,11 @@ struct QuickControlButton: View {
     /// Bool 从 false 翻到 true 之后，第二次按就没有「变化」可触发了。
     @State private var taps = 0
 
-    /// 图标颜色。常态是近墨色（不是纯黑，留一点层次），激活是品牌绿。
-    /// 深色模式下 `LeapStyle.ink` 已经是近白，对比够（HIG：文本 4.5:1）。
+    /// 图标颜色。常态是近墨色但压到 0.85——0.92 太接近纯黑，没有底板托着时
+    /// 一排看过去像贴上去的黑块；压淡一点才「坐」进画布里。激活是品牌绿。
+    /// 深色模式下 `LeapStyle.ink` 已经是近白，0.85 仍远高于 HIG 的 3:1（非文本元素）。
     private var glyphColor: Color {
-        highlighted ? LeapStyle.accent : LeapStyle.ink.opacity(0.92)
+        highlighted ? LeapStyle.accent : LeapStyle.ink.opacity(0.85)
     }
 
     /// 名称颜色。激活跟着变绿、字重加一档；常态次要灰。
@@ -426,9 +436,10 @@ struct QuickControlButton: View {
         highlighted ? LeapStyle.accent : LeapStyle.secondaryLabel
     }
 
-    /// 图标光学尺寸。25pt 是「44pt 触控区 + 11pt 名称」这个格子里视觉重量正好
-    /// 的一档——参考图那排图标约占格宽的 1/3，比 20pt 更醒目、比 28pt 不抢字。
-    private static var glyphSize: CGFloat { 25 }
+    /// 图标光学尺寸。24pt：3.43 的 25pt 配上 `medium` 字重在无底板形态下偏重，
+    /// 收到 24、字重降到 `regular`，和 11pt 文字是同一档视觉重量（HIG：
+    /// 图标与相邻文字同字重、同一套视觉语言）。
+    private static var glyphSize: CGFloat { 24 }
 
     var body: some View {
         Button {
@@ -438,16 +449,18 @@ struct QuickControlButton: View {
             ControlHaptic.tap()
             action()
         } label: {
-            // 图标在上、名称在下，全部居中。整格 ≥44pt（HIG 触控下限），
-            // 没有底板——激活靠颜色说话。
-            VStack(spacing: 5) {
+            // 图标在上、名称在下，全部居中。整格 62pt（≥44pt 触控下限）。
+            // 间距 7pt：5pt 时图标和文字挤成一体，看着硬；留一点空气才「有呼吸」。
+            VStack(spacing: 7) {
                 Image(systemName: systemImage)
-                    .font(.system(size: Self.glyphSize, weight: .medium))
-                    .symbolRenderingMode(.hierarchical)
+                    .font(.system(size: Self.glyphSize, weight: .regular))
+                    // 单色渲染：`hierarchical` 会给实心符号叠好几层灰阶，一排
+                    // 混在一起显得脏；特斯拉那排也是单色。
+                    .symbolRenderingMode(.monochrome)
                     .foregroundStyle(glyphColor)
                     .symbolEffect(.bounce, value: taps)
                     .contentTransition(.symbolEffect(.replace))
-                    .frame(height: 30)
+                    .frame(height: 28)
 
                 Text(title)
                     .font(.system(size: 11, weight: highlighted ? .medium : .regular))
@@ -456,8 +469,11 @@ struct QuickControlButton: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
+            // 状态色平滑过渡。3.43 缺这条：车况一翻，绿色是瞬变的，像开关硬切；
+            // 0.24s 的渐入和这排的按压动画同一档手感。
+            .animation(.smooth(duration: 0.24), value: highlighted)
             .frame(maxWidth: .infinity)
-            .frame(height: 58)
+            .frame(height: 62)
             .contentShape(.rect)
         }
         .disabled(disabled)
@@ -480,10 +496,12 @@ private struct QuickControlPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(LeapStyle.accent.opacity(configuration.isPressed ? 0.12 : 0))
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LeapStyle.accent.opacity(configuration.isPressed ? 0.10 : 0))
             }
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.spring(response: 0.28, dampingFraction: 0.7), value: configuration.isPressed)
+            // 0.96 / 阻尼 0.82：3.43 的 0.94 + 快弹簧弹得太脆，像塑料按键。
+            // 幅度收小、回弹拉长一点，是「按进去了」而不是「弹了一下」。
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(response: 0.34, dampingFraction: 0.82), value: configuration.isPressed)
     }
 }
