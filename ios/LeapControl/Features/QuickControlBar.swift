@@ -239,7 +239,7 @@ struct QuickControlBar: View {
 
     private func slot(_ control: QuickControl, width: CGFloat) -> some View {
         controlButton(control)
-            .frame(width: width)
+            .frame(width: width, height: 76)
             .contentShape(
                 .dragPreview,
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -263,9 +263,11 @@ struct QuickControlBar: View {
         case .lock:
             // 驻车且锁着才亮（见 `lockLit`）。读不到锁状态时不亮：猜一个「已锁」亮起来，
             // 等于向车主保证了一件我们并不知道的事。
+            // 3.41 图标随特斯拉换成门锁符号：lock.fill / lock.open.fill 成对，
+            // 语义最直白（锁车=上锁），原来那对 car.side.lock 太小、辨识度弱。
             QuickControlButton(
                 title: "上锁",
-                systemImage: "car.side.lock.fill",
+                systemImage: "lock.fill",
                 highlighted: lockLit,
                 accessibilityValue: lockStateDescription,
                 action: store.lockCar
@@ -275,7 +277,7 @@ struct QuickControlBar: View {
             // 和「上锁」成对：车没锁、或者行驶中，这一格亮。读不到状态时两格都不亮。
             QuickControlButton(
                 title: "解锁",
-                systemImage: "car.side.lock.open.fill",
+                systemImage: "lock.open.fill",
                 highlighted: unlockLit,
                 accessibilityValue: lockStateDescription,
                 action: store.unlockCar
@@ -330,9 +332,10 @@ struct QuickControlBar: View {
             )
             .leapGlassID(control.rawValue, in: namespace)
         case .sunroof:
+            // 3.41 换成 window.ceiling：天窗就是「车顶那扇窗」，和侧窗/遮阳帘拉开辨识度。
             QuickControlButton(
                 title: "天窗",
-                systemImage: "rectangle.topthird.inset.filled",
+                systemImage: "window.ceiling",
                 action: { showSunroof = true }
             )
             .leapGlassID(control.rawValue, in: namespace)
@@ -381,16 +384,21 @@ struct QuickControlBar: View {
 
 /// 控车条里的一个动作。
 ///
-/// 形态照官方 App：一枚圆形图标 + 下面一行小字。
-/// - 常态：淡灰圆底（带一圈描边）、深灰图标；
-/// - 开启：**实心绿底、白色图标**，小字跟着变绿。
+/// **3.41 重写：照特斯拉控车 App 的方形圆角卡片形态。**
+/// 原来是「一枚圆形图标 + 下面一行小字」——圆钮阵列，激活时实心绿底、白图标。
+/// 一排 4 颗圆球并排，扫过去分不出谁开着，而且圆底和玻璃卡之间没有边界，整块发虚。
 ///
-/// 之前是「图标直接落在玻璃卡上、只在激活时换文字颜色」，一排看过去分不出谁开着，
-/// 而且玻璃卡和图标之间没有边界，整块看着发虚。加了圆底之后每个动作有自己的一块地方，
-/// 激活时是实心的，扫一眼就能数出开了几个。
+/// 特斯拉那套是**方形圆角卡片**：每项一个独立的卡片格，图标在上、名称在下，
+/// 卡片本身就是边界——常态是实底+描边，激活时整卡被品牌色填满、图标变白。
+/// 这套比圆钮好读两件事：一是「这是一项功能」（方格比圆钮更像一个条目），
+/// 二是「哪几项开着」（填满的方格比填满的圆更容易数）。而且方格铺满一行时
+/// 宽度是整数倍，没有圆钮那种「4 颗球 + 4 段空隙」的碎节奏。
+///
+/// 圆钮时代留下的 `.leapGlassID` 迁移保留：拖拽排序、玻璃联动不受影响。
 struct QuickControlButton: View {
     var title: String
     var systemImage: String
+    /// 激活态：整卡被品牌色填满、图标变白。常态：实底 + 描边。
     var highlighted: Bool = false
     var accessibilityValue: String?
     var action: () -> Void
@@ -401,18 +409,27 @@ struct QuickControlButton: View {
     @State private var taps = 0
 
     private var glyphColor: Color {
-        highlighted ? .white : LeapStyle.ink.opacity(0.78)
+        highlighted ? .white : LeapStyle.ink
     }
 
-    /// 常态是描边、激活是实心——和 `docs/UI-PROPOSAL.md` 里方向 G 的按键一个逻辑：
-    /// 平时只有一圈线，按下去被填满，扫一眼就知道哪几个是开着的。
+    /// 方格卡片的底色。常态是实底（不是玻璃）+ 一圈 hairline 描边；
+    /// 激活时整格被品牌绿填满——「这项开着」由卡片本身说，不再靠图标颜色。
     ///
-    /// 3.27 回退 3.26 的玻璃圆实验：真机上（尤其 `glassEffectID` 挂在按钮外层、
-    /// 玻璃挂在内层圆上这种错位）常态圆渲染成一块发白的面，图标对比度也垮了。
-    /// 这排按钮是全页点得最多的控件，回到实底 + 描边这个验证过的样子；
-    /// 沉浸化交给背景光晕和玻璃卡去承担。
-    private var circleFill: Color {
+    /// 3.27 回退过一次玻璃圆（真机上常态圆渲染成发白的面、图标对比度垮了），
+    /// 3.41 换方格后这个教训更该记：**底必须是实的**。这排是全页点得最多的控件，
+    /// 沉浸化交给背景光晕和玻璃卡，不往这排上放。
+    private var cardFill: Color {
         highlighted ? LeapStyle.accent : LeapStyle.surface
+    }
+
+    private var cardStroke: Color {
+        highlighted ? .clear : LeapStyle.hairline
+    }
+
+    /// 激活时卡片压一层品牌色的投影——填满的方格要「浮」在背景上，
+    /// 光靠颜色区分不够，尤其在深色模式下绿底和深色背景对比不明显。
+    private var cardShadow: Color {
+        highlighted ? LeapStyle.accent.opacity(0.30) : .clear
     }
 
     var body: some View {
@@ -423,18 +440,16 @@ struct QuickControlButton: View {
             ControlHaptic.tap()
             action()
         } label: {
-            VStack(spacing: 8) {
+            VStack(spacing: 7) {
+                // 方格卡片：图标在上、名称在下。**宽度由 slot 给**，这里只给高。
                 ZStack {
-                    Circle()
-                        .fill(circleFill)
-                        .frame(width: 52, height: 52)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(cardFill)
                         .overlay {
-                            Circle().stroke(highlighted ? .clear : LeapStyle.hairline, lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(cardStroke, lineWidth: 1)
                         }
-                        .shadow(color: highlighted ? LeapStyle.accent.opacity(0.25) : .clear,
-                                radius: 8, y: 2)
-                        .shadow(color: highlighted ? LeapStyle.accent.opacity(0.35) : .clear,
-                                radius: 8, y: 3)
+                        .shadow(color: cardShadow, radius: 8, y: 3)
 
                     Image(systemName: systemImage)
                         .font(.system(size: 20, weight: .semibold))
@@ -443,15 +458,15 @@ struct QuickControlButton: View {
                         .symbolEffect(.bounce, value: taps)
                         .contentTransition(.symbolEffect(.replace))
                 }
-                .animation(.smooth(duration: 0.26), value: highlighted)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
 
                 Text(title)
                     .font(.system(size: 11, weight: highlighted ? .semibold : .regular))
                     .tracking(0.3)
-                    .foregroundStyle(highlighted ? LeapStyle.accent : LeapStyle.secondaryLabel)
+                    .foregroundStyle(highlighted ? .white : LeapStyle.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .animation(.smooth(duration: 0.26), value: highlighted)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 2)
@@ -473,12 +488,13 @@ private struct QuickControlPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background {
-                Circle()
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(LeapStyle.accent.opacity(configuration.isPressed ? 0.14 : 0))
-                    .frame(width: 56, height: 56)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
                     .offset(y: -8)
             }
-            .scaleEffect(configuration.isPressed ? 0.90 : 1)
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
             .animation(.spring(response: 0.3, dampingFraction: 0.62), value: configuration.isPressed)
     }
 }
