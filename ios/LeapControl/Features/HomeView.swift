@@ -1348,10 +1348,10 @@ private struct VehicleHero<Badge: View>: View {
                 // 3.30：换成斜前 45° 官图后按用户要求收了一点。45° 框比正侧方
                 // （2.74:1）更方，同宽铺开时车体块头明显变大，0.78 折回来正好
                 // 比正侧版还小一圈；底部自带的那条接地阴影也跟着收进光池里。
-                .scaleEffect(0.78)
-                // 3.40：插枪时叠一条充电线（特斯拉式）。锚点换算对齐这张图的
-                // 实测包围盒和上面的 0.78——换图、改缩放时 `ChargingCable` 里的
-                // 常量要一起改。
+                .scaleEffect(0.76)
+                // 3.45：车图换成右后 45°，插枪时叠一条细充电线（照样图）。
+                // 锚点换算对齐这张图的实测包围盒和上面的 0.76——换图、改缩放时
+                // `ChargingCable` 里的常量要一起改。
                 .overlay {
                     if showsChargeCable {
                         ChargingCable(charging: cableIsCharging)
@@ -1411,30 +1411,35 @@ private struct VehicleHero<Badge: View>: View {
             .scaledToFit()
     }
 
-    /// 插枪时叠在实车图上的充电线：特斯拉式的那一笔——从左后翼子板的充电口
-    /// 垂下来、落地后向左蜿蜒出画，像从画面外的桩上拖过来。
+    /// 插枪时叠在实车图上的充电线。
+    ///
+    /// **3.45 全部重做**：车图从「左前 45°」换成「右后 45°」（车头朝左远处、
+    /// 车尾朝观众近处，和用户给的特斯拉样图同角度）。线也照样图重画：
+    /// 原来那条 5.5pt 粗、blur 柔光、白虚线流动、充电口呼吸光圈——太重了，
+    /// 样图里就是**一条很细的绿线**：从车尾的充电口垂下来，向左下方拖一段，
+    /// 末端自然淡出，没有任何光效。克制的线才像「插着枪」，花哨的线像装饰。
     ///
     /// **坐标换算**：实车图的布局 frame（宽铺满、高 1.8 倍）和它 scaledToFit
-    /// 后的内容矩形不是一回事，后者还要乘 `staticVehicle` 的 0.78 缩放。充电口的
-    /// 归一化坐标 (0.88, 0.45) 是对着图量出来的（C10 快慢充口都在左后翼子板）。
-    /// **换车图、改 0.78、改宽高比，三处要一起对齐**，否则枪会插到别的地方。
+    /// 后的内容矩形不是一回事，后者还要乘 `staticVehicle` 的缩放。充电口的
+    /// 归一化坐标 (0.680, 0.408) 是对着右后 45° 图放大量的——后轮上方、
+    /// 尾灯下方那块方形盖板（C10 快慢充口都在左后翼子板，右后视角下就在近侧
+    /// 车尾这一片，正好是样图里线出来的位置）。
+    /// **换车图、改缩放、改宽高比，三处要一起对齐**，否则线会插到别的地方。
     private struct ChargingCable: View {
-        /// 充电中（品牌绿 + 能量流动画）；插着枪没在充（中性灰、静止）。
+        /// 充电中（品牌绿）；插着枪没在充（中性灰、更淡）。
         var charging: Bool
 
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @State private var dashPhase: CGFloat = 0
-        @State private var pulse = false
+        private static var portX: CGFloat { 0.680 }
+        private static var portY: CGFloat { 0.408 }
+        private static var imageAspect: CGFloat { 1100.0 / 445.0 }
+        private static var carScale: CGFloat { 0.76 }
 
-        // 计算属性而不是存储型 static：`VehicleHero` 是泛型，泛型里不让写
-        // 存储型 static（同 `staticHeightRatio` 当年的坑）。
-        private static var portX: CGFloat { 0.88 }
-        private static var portY: CGFloat { 0.45 }
-        private static var imageAspect: CGFloat { 1102.0 / 477.0 }
-        private static var carScale: CGFloat { 0.78 }
+        /// 线宽。样图里那条线相对车宽不到 1%，但那样在手机上细到看不见，
+        /// 2.1pt 是「像一根真的充电线」又不抢车身的一档。
+        private static var cableWidth: CGFloat { 2.1 }
 
         private var cableColor: Color {
-            charging ? LeapStyle.accent : LeapStyle.secondaryLabel.opacity(0.45)
+            charging ? LeapStyle.accent : LeapStyle.secondaryLabel.opacity(0.40)
         }
 
         var body: some View {
@@ -1447,77 +1452,68 @@ private struct VehicleHero<Badge: View>: View {
                     x: w / 2 + carW * (Self.portX - 0.5),
                     y: h / 2 + carH * (Self.portY - 0.5)
                 )
-                // 落点压在底部羽化区里：线的落地段会被 heroFeather 化开，
-                // 正好像融进地面阴影，不用自己再做接头。
-                let groundY = h * 0.86
-                let cable = cablePath(port: port, groundY: groundY)
+                // 落地线贴着车图内容的底边——轮胎接地那一线。不按 frame 高算：
+                // frame 比车图高得多，按 frame 算会落到画面外。
+                let groundY = h / 2 + carH * 0.47
+                let cable = cablePath(port: port, groundY: groundY, carW: carW, carH: carH)
+                // 末端淡出的遮罩区间（x 方向）。线从右侧的口向左拖，最后约
+                // 12% 车宽的段落渐隐——样图就是这么收的，不收会像一根断线。
+                let fadeStart = port.x - carW * 0.42
+                let fadeEnd = port.x - carW * 0.30
 
                 ZStack {
-                    // 线本体。
                     cable.stroke(
                         cableColor,
-                        style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round)
+                        style: StrokeStyle(lineWidth: Self.cableWidth, lineCap: .round, lineJoin: .round)
                     )
-                    if charging {
-                        // 一圈柔光：只在充电中亮。
-                        cable.stroke(
-                            LeapStyle.accent.opacity(0.5),
-                            style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round)
-                        )
-                        .blur(radius: 5)
-                        // 流动的短虚线：dashPhase 匀速平移，读作「电正在流进去」。
-                        cable.stroke(
-                            Color.white.opacity(0.9),
-                            style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [3, 11], dashPhase: dashPhase)
-                        )
-                    }
-                    // 枪头：口上一颗小胶囊，方向顺着线入射的角度。
-                    Capsule()
+                    // 插头：口上一颗小点，只有线宽的两倍——样图里线是直接
+                    // 没入盖板的，不做枪头造型。
+                    Circle()
                         .fill(cableColor)
-                        .frame(width: 9, height: 17)
-                        .rotationEffect(.degrees(-20))
-                        .position(x: port.x + 1, y: port.y - 3)
-                    if charging {
-                        // 充电口上的呼吸光圈。
-                        Circle()
-                            .stroke(LeapStyle.accent.opacity(pulse ? 0.55 : 0), lineWidth: 2)
-                            .frame(width: 26, height: 26)
-                            .position(port)
-                    }
+                        .frame(width: Self.cableWidth * 2.1, height: Self.cableWidth * 2.1)
+                        .position(port)
                 }
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .white, location: 1)
+                        ],
+                        startPoint: UnitPoint(x: fadeStart / w, y: 0.5),
+                        endPoint: UnitPoint(x: fadeEnd / w, y: 0.5)
+                    )
+                )
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            .onAppear { startEffects() }
-            .onChange(of: charging) { _, _ in startEffects() }
         }
 
-        /// 虚线流动 + 光圈呼吸。只在充电中且未开「减弱动态」时播；
-        /// 状态切换后（插枪等待 → 开始充电）重挂一次。
-        private func startEffects() {
-            guard charging, !reduceMotion else { return }
-            withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) {
-                dashPhase += 14
-            }
-            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
-                pulse = true
-            }
-        }
-
-        private func cablePath(port: CGPoint, groundY: CGFloat) -> Path {
+        /// 线形：从充电口垂下来 → 贴地 → 向左平拖出画。
+        ///
+        /// 起手先向外（画面右侧）鼓一点再收回来，是「插头插在盖上、线被自重
+        /// 拽下来」的那点垂坠；落地后转 90°，最后一段几乎水平。
+        private func cablePath(port: CGPoint, groundY: CGFloat, carW: CGFloat, carH: CGFloat) -> Path {
             Path { p in
                 p.move(to: port)
-                // 从充电口垂下来：控制点先往外再收，垂坠感。
                 p.addCurve(
-                    to: CGPoint(x: port.x - 34, y: groundY),
-                    control1: CGPoint(x: port.x + 8, y: (port.y + groundY) / 2 + 14),
-                    control2: CGPoint(x: port.x + 14, y: groundY - 18)
+                    to: CGPoint(x: port.x - carW * 0.012, y: port.y + carH * 0.26),
+                    control1: CGPoint(x: port.x + carW * 0.020, y: port.y + carH * 0.08),
+                    control2: CGPoint(x: port.x - carW * 0.022, y: port.y + carH * 0.17)
                 )
-                // 落地后向左蜿蜒出画。
                 p.addCurve(
-                    to: CGPoint(x: -60, y: groundY + 8),
-                    control1: CGPoint(x: port.x - 120, y: groundY + 26),
-                    control2: CGPoint(x: port.x - 210, y: groundY - 18)
+                    to: CGPoint(x: port.x - carW * 0.055, y: groundY),
+                    control1: CGPoint(x: port.x - carW * 0.020, y: groundY - carH * 0.12),
+                    control2: CGPoint(x: port.x - carW * 0.035, y: groundY - carH * 0.035)
+                )
+                p.addCurve(
+                    to: CGPoint(x: port.x - carW * 0.22, y: groundY + carH * 0.008),
+                    control1: CGPoint(x: port.x - carW * 0.11, y: groundY + carH * 0.018),
+                    control2: CGPoint(x: port.x - carW * 0.17, y: groundY)
+                )
+                p.addCurve(
+                    to: CGPoint(x: port.x - carW * 0.52, y: groundY + carH * 0.01),
+                    control1: CGPoint(x: port.x - carW * 0.31, y: groundY + carH * 0.016),
+                    control2: CGPoint(x: port.x - carW * 0.42, y: groundY + carH * 0.004)
                 )
             }
         }
