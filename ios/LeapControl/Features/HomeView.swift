@@ -1454,7 +1454,9 @@ private struct VehicleHero<Badge: View>: View {
                 )
                 // 落地线贴着车图内容的底边——轮胎接地那一线。不按 frame 高算：
                 // frame 比车图高得多，按 frame 算会落到画面外。
-                let groundY = h / 2 + carH * 0.47
+                // 0.43 而不是 0.47：这张图（右后 45°）的充电口正对着后轮上方，
+                // 线如果贴着最低点落地，横向那一段会压在后轮胎上。
+                let groundY = h / 2 + carH * 0.43
                 let cable = cablePath(port: port, groundY: groundY, carW: carW, carH: carH)
                 // 末端淡出的遮罩区间（x 方向）。线从右侧的口向左拖，最后约
                 // 12% 车宽的段落渐隐——样图就是这么收的，不收会像一根断线。
@@ -1488,32 +1490,45 @@ private struct VehicleHero<Badge: View>: View {
             .accessibilityHidden(true)
         }
 
-        /// 线形：从充电口垂下来 → 贴地 → 向左平拖出画。
+        /// 线形：从充电口沿车身向左下 → 绕过**后轮前缘** → 贴地 → 向左平拖出画。
         ///
-        /// 起手先向外（画面右侧）鼓一点再收回来，是「插头插在盖上、线被自重
-        /// 拽下来」的那点垂坠；落地后转 90°，最后一段几乎水平。
+        /// 为什么必须绕：这张右后 45° 图里，后轮圆心实测在 (0.643, 0.787)、半径
+        /// 0.084 carW，而充电口盖在 (0.680, 0.408)——**口几乎正对着轮胎顶部**。
+        /// 线要是照直往下，会从轮胎正中穿过去，一眼假。所以让它顺着车身面往
+        /// 车头方向收，沿轮拱前缘外侧落到地面：真实场景里线也是这么垂的，
+        /// 枪插在盖上，线顺自重贴住车身滑下来。
+        ///
+        /// 每个拐点与控制点都验过与轮心的距离（见上），全部落在轮胎外。
         private func cablePath(port: CGPoint, groundY: CGFloat, carW: CGFloat, carH: CGFloat) -> Path {
             Path { p in
                 p.move(to: port)
                 p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.012, y: port.y + carH * 0.26),
-                    control1: CGPoint(x: port.x + carW * 0.020, y: port.y + carH * 0.08),
-                    control2: CGPoint(x: port.x - carW * 0.022, y: port.y + carH * 0.17)
+                    to: CGPoint(x: port.x - carW * 0.050, y: port.y + carH * 0.150),
+                    control1: CGPoint(x: port.x - carW * 0.016, y: port.y + carH * 0.030),
+                    control2: CGPoint(x: port.x - carW * 0.030, y: port.y + carH * 0.080)
+                )
+                // 绕到轮拱前缘外侧——这一段贴着车身面走，离轮心最近也有 0.05 carW。
+                p.addCurve(
+                    to: CGPoint(x: port.x - carW * 0.125, y: port.y + carH * 0.258),
+                    control1: CGPoint(x: port.x - carW * 0.095, y: port.y + carH * 0.162),
+                    control2: CGPoint(x: port.x - carW * 0.110, y: port.y + carH * 0.225)
                 )
                 p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.055, y: groundY),
-                    control1: CGPoint(x: port.x - carW * 0.020, y: groundY - carH * 0.12),
-                    control2: CGPoint(x: port.x - carW * 0.035, y: groundY - carH * 0.035)
+                    to: CGPoint(x: port.x - carW * 0.136, y: groundY),
+                    control1: CGPoint(x: port.x - carW * 0.133, y: port.y + carH * 0.330),
+                    control2: CGPoint(x: port.x - carW * 0.136, y: port.y + carH * 0.400)
+                )
+                // 贴地向左拖出画（末端由 mask 渐隐）。带一点轻微的 S：
+                // 纯水平直线看着像一根画上去的横杠，稍微起伏才像被拖着的软线。
+                p.addCurve(
+                    to: CGPoint(x: port.x - carW * 0.25, y: groundY + carH * 0.010),
+                    control1: CGPoint(x: port.x - carW * 0.175, y: groundY + carH * 0.012),
+                    control2: CGPoint(x: port.x - carW * 0.215, y: groundY + carH * 0.001)
                 )
                 p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.22, y: groundY + carH * 0.008),
-                    control1: CGPoint(x: port.x - carW * 0.11, y: groundY + carH * 0.018),
-                    control2: CGPoint(x: port.x - carW * 0.17, y: groundY)
-                )
-                p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.52, y: groundY + carH * 0.01),
-                    control1: CGPoint(x: port.x - carW * 0.31, y: groundY + carH * 0.016),
-                    control2: CGPoint(x: port.x - carW * 0.42, y: groundY + carH * 0.004)
+                    to: CGPoint(x: port.x - carW * 0.42, y: groundY + carH * 0.004),
+                    control1: CGPoint(x: port.x - carW * 0.310, y: groundY + carH * 0.010),
+                    control2: CGPoint(x: port.x - carW * 0.375, y: groundY - carH * 0.004)
                 )
             }
         }
