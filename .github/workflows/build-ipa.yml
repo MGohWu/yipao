@@ -35,9 +35,12 @@ on:
         required: false
         default: "macos-26-intel"
 
+# arm64 池排队 15 分钟拿不到机器就会失败，这是平台行为。之前同分支只留一个 run，
+# 失败后只能干等下一轮；改成按 run_id 分组、不互相取消，就能一次投多个并行排队，
+# 哪个先拿到机器用哪个（public 仓库的 macOS runner 不计费）。
 concurrency:
-  group: build-ipa-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-ipa-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   build:
