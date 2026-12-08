@@ -1,90 +1,113 @@
 # 交接说明（HANDOFF）
 
-> 写于 2026-11-25 21:42。给「换一台电脑继续」或者「隔几天回来」的自己看。
-> 代码和产物都在 GitHub，**不依赖任何一台本地机器**；本地只有对话记录。
+> 最后更新：2026-12-08，版本 **3.46**。给「换一台电脑继续」或「隔几天回来」的自己看。
+> 代码、文档、产物全在 GitHub，**不依赖任何一台本地机器**；本地只有对话记录。
 
 ## 一、现在到哪了
 
 | 项 | 值 |
 | --- | --- |
 | 应用名 | Leap跑（`CFBundleDisplayName`，App 与小组件同名） |
-| 当前版本 | 2.9 / `CURRENT_PROJECT_VERSION` 见 `ios/project.yml` |
-| 最新产物 | `Leap跑-2.9-unsigned.ipa`（约 2.50 MB） |
-| sha256 | `f11698ad073a1e8d02c17d1b71a4f37e774e4ae5705d59cda39ebfd635cd1483` |
-| 最近跑通的流水线 | 单测 `45623629087` / 打包 `45623633655` |
+| 当前版本 | `MARKETING_VERSION = 3.46`，`CURRENT_PROJECT_VERSION = 1796725522`（见 `ios/project.yml`） |
+| 最新产物 | `Leap跑-3.46-unsigned.ipa`，2,948,215 字节 |
+| 仓库 | https://github.com/MGohWu/yipao （public，GPL-3.0，三端源码） |
+| Bundle ID | `app.silver9175.tomato8924` / `.widget` / `.tests` |
+| App Group | `group.ab6938971b3fa793.1`（**运行时解析**，见第五节第 1 条） |
+| 部署目标 | iOS 18.2；Xcode 26 / 27 都能编 |
 
-包名 `app.silver9175.tomato8924`，未签名，用 Sideloadly / AltStore / ESign 自己签。
+包是**未签名**的，用 Sideloadly / AltStore / ESign 自己签。装机后第一次打开要信任证书：
+设置 → 通用 → VPN与设备管理。
 
-## 二、电脑关机后怎么继续出包
+## 二、换电脑：从零到出包
 
-**不需要这台电脑。** 测试和打包都跑在 GitHub Actions 的 macOS 机器上。
-
-手机上就能做：
-
-1. 浏览器打开 `https://github.com/MGohWu/yipao/actions`
-2. 左边选 **Build unsigned IPA** → 右边 **Run workflow** → 分支 `main` → 绿色按钮
-3. 等 5～8 分钟（排队时更久）
-4. 回到这条 run 的页面，最下面 **Artifacts** → 下载 `Paopao-iOS-unsigned`
-5. 解压得到一个叫 `跑跑-iOS-unsigned.ipa` 的文件（文件名是构建脚本里写死的，与应用显示名无关）
-6. 用签名工具装上
-
-跑单测同理：**Unit tests** → Run workflow，`only` 留空跑全量。
-
-## 三、本地开发（换电脑后）
+### 1. 拿代码
 
 ```bash
 git clone https://github.com/MGohWu/yipao.git
-cd yipao/ios
+cd yipao
+```
+
+### 2. 想在本机开 Xcode 才需要（可选）
+
+```bash
+cd ios
 brew install xcodegen
-xcodegen generate        # 生成 LeapControl.xcodeproj（不入库）
+xcodegen generate          # 生成 LeapControl.xcodeproj，它不入库
 open LeapControl.xcodeproj
 ```
 
-- 部署目标 iOS 18.2，用 Xcode 26 编译
-- 第三方依赖只有 `Vendor/GmSSL/GmSSL.xcframework`，已随仓库提供
-- 签名相关见 `ios/SIGNING.md`
+第三方依赖只有 `ios/Vendor/GmSSL/GmSSL.xcframework`，已随仓库提供。签名见 `ios/SIGNING.md`。
 
-## 四、已知问题（重要，别重复踩）
+### 3. 出包（**本机不需要装 Xcode**）
 
-### 1. 国区拿不到官方逐趟行程/充电明细
+编译和单测都跑在 GitHub Actions 的 macOS 机器上。最省事的是仓库自带脚本：
 
-**结论**：`POST {appCenter}/carownerservice/mileage/daily/detail/page` 对国区账号返回
-`{code:-1, data:null, message:"发生错误"}`；`charge/daily/detail/page` 通但恒 0 条。
-而两个接口的「可用性探测」`…/vail/startTime/query` 都回 `code=0`——说明命名空间存在、
-签名鉴权全对，是服务端不给我们数据。
+```bash
+export GH_TOKEN=<你的 PAT，classic，勾 repo + workflow>
+./tools/build.sh                 # 默认 macos-26-intel
+./tools/build.sh xcode-27        # 要 iOS 27 SDK / Duo 侧边控件形态时
+```
 
-**证据链**：
+脚本 dispatch → 轮询 → 下载 artifact → 就地解出 `.ipa`。
 
-- 试过 8 种入参形态（秒 / 毫秒 / 日期 × 数字 / 字符串分页 × pageSize 20 / 50 × 带不带 timeZone），全 -1
-- 试过 3 条路径（含 `v3/api/drivingrecord/…`）、3 种车身号字段（`vin` / `carvin` / `carVin`）
-- 国区第三方项目 `leapmotor-mate-cn` 的 `docs/CHINA-MARKET.md` 明写：
-  「官方逐筆行程／充電歷史匯入｜尚未支援；不能用每日能耗假造逐筆行程」
+### 4. 手机也能出包
 
-**已经做的处理**（`Core/LeapClient.swift`、`App/TripRecorder.swift`）：探测收敛到 3 条路径 × 3 种形态，
-成功就记住、失败连败 3 次后改为一天试一次；界面不再挂服务端原话，改成一句
-「官方明细暂不可用，下面的记录都来自本机」。
+1. 打开 `https://github.com/MGohWu/yipao/actions`
+2. 左边 **Build unsigned IPA** → 右边 **Run workflow** → `main` → 绿色按钮
+3. 等 5～15 分钟（排队时更久）
+4. 这次 run 页面最下面 **Artifacts** → 下载 `Paopao-iOS-unsigned`
+5. 解压得到 `跑跑-iOS-unsigned.ipa`（文件名写死在构建脚本里，与显示名无关）
 
-**如果以后要再试**：唯一有依据的办法是抓官方 App 的包（Stream / Charles + 证书），
-看它到底打哪个 host、path、body。没有抓包就不要继续猜参数。
+跑单测同理：**Unit tests** → Run workflow，`only` 留空跑全量。
+`CarSnapshotScriptTests` 偶发挂（要 WKWebView 的 WebGL），重跑即过。
 
-### 2. 3D 车模不能用 `.realistic` 地图样式 / 高程
+**出包不需要电脑，改代码需要。** 手机能做的上限就是触发构建、下载、签名、安装。
+改代码需要一个能跑 WorkBuddy 的桌面环境（Windows / macOS 都行，不必是 Mac）；
+这个对话不会自动搬过去——**上下文就在这份 HANDOFF 里**，新会话读完接着干。
 
-首页车模是 WebView 渲的，地图（位置页）必须用平面 `.standard`：国内高程数据覆盖不全，
-用 3D 样式的地方会整屏空瓦片。
+## 三、两档 runner，选之前先想清楚
 
-### 3. 构建脚本必须是 LF 行尾
+| runner_label | 镜像 | Xcode / SDK | 适合 |
+| --- | --- | --- | --- |
+| `macos-26-intel` | Intel | Xcode 26 | **默认**。池子空、出包快 |
+| `xcode-27` | arm64 | Xcode 27.2 / iOS 27.2 SDK | 需要 iOS 27 独有控件形态（如 Duo 侧边控件）时用；**常排队到 15 分钟超时 cancelled**，重试或退回 Intel 池 |
 
-用脚本改 `.yml` / `.sh` 时如果写成 CRLF，GitHub runner 会报
-`env: bash\r: No such file or directory`（exit 127）。改完用 `open(p,'wb')` 写回。
+判断「这次 run 是不是我这次提交」**必须看 `head_sha`**：dispatch 之后 workflows 列表
+可能还在显示上一次 run，只看时间会认错包。
 
-## 五、代码地图
+## 四、仓库地图
+
+```
+ios/                     iOS 应用（SwiftUI + XcodeGen）
+  project.yml            版本号、Bundle ID、entitlements 都在这
+  LeapControl/
+    App/                 VehicleStore（登录/接口/轮询）、BLEVehicleController、
+                         TripRecorder、ChargeRecorder、AlertCenter、BackgroundKeeper
+    Core/                LeapClient（四查询接口）、LeapModels、TripLog / ChargeLog
+                         及 Cloud* 云端合并、RecordingPolicy、VehicleAlerts
+    Features/            HomeView（首页英雄图）、QuickControlBar、ChargingCard、
+                         ChargeView、RecordsKit、TripHistoryView、ServicesView…
+    Shared/              VehicleSnapshot（App Group 落盘）、ControlIntents
+                         （小组件直控）、CoordinateTransform、VehicleWidgetViews
+  LeapWidget/            ActivityKit 小组件 + Control Widget
+  scripts/build-ipa.sh   CI 里真正干活的打包脚本
+android/                 安卓端（Kotlin，独立 Gradle 工程）
+harmonyos/               鸿蒙端（ArkTS）
+carprobe/                车况探针小工程
+docs/UI-PROPOSAL.md      UI 改版提案
+tools/                   构建 / 推送辅助脚本（见下）
+.github/workflows/       build-ipa.yml、tests.yml、build-car-apk.yml
+```
+
+### 代码地图（按文件）
 
 | 文件 | 管什么 |
 | --- | --- |
 | `DesignSystem/LeapStyle.swift` | 全部视觉令牌：配色、圆角、`LeapBackground`（MeshGradient 极光）、`GlassCard` |
 | `DesignSystem/LeapGlass.swift` | iOS 26 液态玻璃 / 18~25 毛玻璃降级 |
-| `Features/HomeView.swift` | 首页：车图展台（`VehicleHero.stage`）、里程/温度卡、状态条 |
-| `Features/QuickControlBar.swift` | 首页控制条：圆形按钮、绿底高亮、长按拖拽排序 |
+| `Features/HomeView.swift` | 首页：车图展台（`VehicleHero.stage`）、里程/温度卡、状态条、充电枪 overlay |
+| `Features/QuickControlBar.swift` | 首页控制条：扁平图标 + 名称、绿底高亮、长按拖拽排序 |
+| `Features/ChargingCard.swift` | 首页充电卡：充电中 / 完成态（完成态给「解锁充电枪」，cmdid 192） |
 | `Features/VehicleLocationView.swift` | 位置页：全屏地图 + 上下渐隐 + 底部浮卡 |
 | `Features/ServicesView.swift` | 服务页：本周概览 + 三个入口 |
 | `Features/RecordsKit.swift` | 记录页公共件：分段控件、汇总 hero、标签、同步状态行 |
@@ -95,69 +118,150 @@ open LeapControl.xcodeproj
 | `Core/TripLog.swift` | 本机切段状态机（`TripTracker`）：60 秒 + 熄火 + 插枪 |
 | `Core/ChargeLog.swift` | 本机充电切段（`ChargeTracker`） |
 | `Core/LeapClient.swift` | 全部云端接口，含签名、旧的 drivingrecord、云端历史（多形态探测） |
+| `Shared/VehicleSnapshot.swift` | 快照落盘 + **App Group 运行时解析** |
+| `Shared/ControlIntents.swift` | 小组件/控制中心直控，`canDispatchDirectly` 判定 |
 
-## 六、下一步可以做的
+### tools/ 里的两个脚本
 
-1. **抓包后再试一次云端明细**（有依据才做，见上）
-2. 充电记录也接云端统计接口（`charge/statistic/days` 是通的，能对账）
-3. 桌面小组件跟着新配色重画一版
-4. 设置页还留着旧的圆角/间距，没跟 2.7 的设计令牌对齐
+- `build.sh`：一键 dispatch + 等 + 下载 IPA。
+- `api_push.py`：**git push 通道不通时的兜底**。用 Git Data API 把本地文件写成远端
+  main 上的一个 commit，不碰历史。受限网络里 `github.com:443` 的 git 通道会被拦，
+  只有 `api.github.com` 通——本项目的改动长期靠它推上去。
 
-## 七、只有手机、没有电脑的时候（2026-11-25 补）
+  ```bash
+  GH_TOKEN=... python tools/api_push.py "提交说明" ios/LeapControl/Features/HomeView.swift
+  ```
 
-### 能做的：照常出包
+  路径相对仓库根目录，可一次给多个。它读的是本地 git 对象（已按 `.gitattributes`
+  归一化行尾），**不要绕过它直接上传原始字节**，否则远端会混进 CRLF 版本。
 
-打包和测试都在 GitHub 的机器上跑，手机浏览器就够了：
+## 五、几个必须知道的实现细节
 
-1. `https://github.com/MGohWu/yipao/actions`
-2. 左边 **Build unsigned IPA** → 右边 **Run workflow** → `main` → 绿色按钮
-3. 等 5～8 分钟（排队时更久）
-4. 这条 run 页面最下面 **Artifacts** → 点 `Paopao-iOS-unsigned` 下载
-5. 手机上会拿到一个 zip：用「文件」App 解压，里面是 `跑跑-iOS-unsigned.ipa`
+### 1. App Group 断链（3.36，别再踩）
 
-### 能做的：手机上签名安装
+换手机、换证书重签之后，重签工具会给 entitlement 的 app-groups 换组名，但 `Info.plist`
+里还烙着旧名。结果是小组件侧 `UserDefaults(suiteName:)` 和 `containerURL` 全 nil，
+组件永远显示旧数据。
 
-- 用自己的 Apple ID 在 ESign / 轻松签这类工具里签（个人证书 7 天有效，到期重签）
-- 不要用来源不明的企业证书：随时被吊销，而且是把设备交出去了
-- 装完第一次打开要信任证书：设置 → 通用 → VPN与设备管理
+现在 `Shared/VehicleSnapshot.swift` 的 `SnapshotStore.appGroup` 是**运行时**按候选解析：
+`Info.plist` 的 `YPAppGroup` → `embedded.mobileprovision` 的 `Entitlements.app-groups`
+（appex 沿 `bundleURL` 上两级找主 App 的描述文件）→ 默认 `group.ab6938971b3fa793.1`，
+逐个用 `containerURL` 实测，第一个能用的才算数。
 
-### 不能做的：改代码
+兜底：`ControlIntents.canDispatchDirectly` 除了看 App Group 里的开关，还
+`|| OperationPasswordStore().hasPassword`（钥匙串），组名再变直控也不会集体失灵。
 
-改代码需要一个能跑 WorkBuddy 的桌面环境（Windows / macOS）。云电脑可以：
+### 2. 首页车图几何（3.45 / 3.46）
 
-- 租一台 Windows 云桌面（按小时计费那种），装 WorkBuddy、登录同一账号，`git clone` 仓库
-- 这个对话不会自动搬过去——**上下文在 `HANDOFF.md` 里**，把文件丢给新的会话说「继续」即可
-- 云电脑不需要是 Mac：iOS 的编译签名全在 GitHub Actions 上，本地只要能 git + 跑 WorkBuddy
+- `Assets.xcassets/RealCarC10Purple.imageset/realcar.png`，1100×445，右后 45° 紫色 C10。
+- 抠图用 rembg/u2net（GrabCut 在这一张上两次失败）。模型在
+  `~/.rembg/models/u2net/u2net.onnx`，国内从
+  `hf-mirror.com/tomjackson2023/rembg/resolve/main/u2net.onnx` 下。
+- 调色：gamma 0.68（只提暗部）、饱和 0.74、R×0.93、B×1.10。
+- 充电口锚点（图片归一化）**(0.684, 0.393)**，是盖板中心（像素 752,175；四边
+  x 730–775 / y 155–195）。**别用腰线起点 0.408**，那是上一版错位的根源。
+- 后轮心实测 (707, 350)、半径 92.4；验证脚本采样 750 点，最小距 102.5（余量 10.1px）。
+- 枪线走向：垂直向下 → 沿轮拱左前缘弧（外扩 10px）→ 落地 y=414 → 贴地向左拖
+  −0.384 carW，末端 mask 在 −0.40…−0.28 之间渐隐。
 
-### 一句话
+改这类贴合几何的图形，**先出像素级验证图再改代码**——肉眼看模拟器判断不了几像素的差。
 
-**出包不需要电脑，改代码需要。** 手机能做的上限就是触发构建、下载、签名、安装。
+### 3. 首页驶入动画（3.39）
 
-## 八、手机上直接拿到 2.9 的产物
+`heroArrived` 驱动，`spring(response: 0.65, dampingFraction: 0.72)`。触发点两个：
+`onAppear` 和 `onChange(hSizeClass)` 的 compact→regular。跨帧要 `Task.sleep(60ms)`，
+否则同一帧内状态被合并，动画不播。
 
-最近一次成功的打包（提交 `00d7ae97`，就是 2.9 那一版）：
+### 4. 快捷控制条（3.43 / 3.44）
 
-- run 页面：`https://github.com/MGohWu/yipao/actions/runs/45623633655`
-- 页面最下面 **Artifacts** → `Paopao-iOS-unsigned`（约 2.4 MB）
-- 下载后是个 zip，解压得到 `跑跑-iOS-unsigned.ipa`
-- 该 artifact 保留到 2026-12-25
+24pt regular monochrome 图标 + 11pt 名称在下，间距 7pt，行高 62；按下 0.96 +
+`spring(0.34, 0.82)`，高亮 `animation(.smooth(0.24), value: highlighted)`。
+**尺寸容易搞错**：设计稿上那个 100px 直径是 1280px 画布上的，换算成点是 24–25pt，
+按 100pt 写会大得离谱。
 
-想打新版本就按第七节重新点一次 **Run workflow**。
+### 5. 通知提醒（2.10 起）
 
+三个提醒：**未锁车超时**（默认 10 分钟，设置里可改 5/10/20/30）、**开始充电**、
+**充电完成**。判定在 `Core/VehicleAlerts.swift`（纯逻辑，11 条单测），投递在
+`App/AlertCenter.swift`。
 
-## 九、通知提醒（2.10）
-
-三个提醒：**未锁车超时**（默认 10 分钟，可在设置里改 5/10/20/30）、**开始充电**、**充电完成**。
-
-- 判定在 `Core/VehicleAlerts.swift`（纯逻辑，11 条单测），投递在 `App/AlertCenter.swift`。
-- 规则细节：
-  - 未锁车：车没在开 + 锁状态**明确**是未锁，持续到时限才提醒一次；锁上即复位。
-    读不到锁状态（`nil`）不提醒——那可能只是信号没上报。
-  - 开始充电：连续两帧确认，挡掉功率抖动；**冷启动时已经在充不提醒**（否则每次打开 App 都弹一条假的「开始充电」）。
-  - 充电完成：从在充变不在充，且车说 `1149 == 2` 或枪还插着；拔枪走人不提醒。
-- **为什么不是远程推送**：原厂是 APNs + 厂商自己的服务端，注册 token 的接口没有公开资料
-  （两个参考项目都没有），证书也在厂商手里。第三方要做真推送，得自建服务器接 APNs、
-  并且把车主账号密码放在服务器上轮询——代价比收益大，所以做成手机侧本地通知。
-  代价是 App 必须还在跑：**打开「后台记录」**（低精度定位保活，60 秒一帧）才能在锁屏后收到；
+- 未锁车：车没在开 + 锁状态**明确**未锁，持续到时限才提醒一次；锁上即复位。
+  读不到锁状态（`nil`）不提醒——那可能只是信号没上报。
+- 开始充电：连续两帧确认，挡掉功率抖动；**冷启动时已经在充不提醒**，否则每次开 App 都弹假提醒。
+- 充电完成：从在充变不在充，且车说 `1149 == 2` 或枪还插着；拔枪走人不提醒。
+- **为什么不是远程推送**：原厂用 APNs + 厂商服务端，注册 token 的接口没有公开资料，
+  证书在厂商手里。第三方要真推送得自建服务器存车主密码轮询，代价大于收益，所以做成本地通知。
+  代价是 App 得还活着：**打开「后台记录」**（低精度定位保活，60 秒一帧）才能在锁屏后收到；
   把 App 从后台划掉就一条都不会来。
-- 权限：第一次打开开关时才请求（不在启动时弹）。开关状态存 App Group，按类别各一个键。
+- 权限在第一次打开开关时才请求，不在启动时弹。开关状态存 App Group，按类别各一个键。
+
+## 六、版本脉络（3.30 以后）
+
+| 版本 | 改了什么 |
+| --- | --- |
+| 3.30–3.33 | 充电/行程录制本地化、云端合并、记录页 |
+| 3.34 | 确认构建在云端：`xcode-27` 镜像自带 Xcode 27.2 / iOS 27.2 SDK，本机无需装 |
+| 3.35 | 首次保存操作密码后主动 `reloadVehicleSurfaces()`；中/大卡直控未开启时状态行提示 |
+| 3.36 | **修复 App Group 断链**（第五节第 1 条） |
+| 3.37 | 用 `xcode-27` 重出 3.36，零代码改动（验证 Xcode 27 兼容） |
+| 3.38 | 对标 GitHub 同类项目（leapauto / ha-leapmotor-cn / leapmotor-mate）后补「充电完成态解锁充电枪」 |
+| 3.39 | 首页英雄图驶入动画（速度线、落影 0.15→1） |
+| 3.40 | 充电枪线 overlay 第一版（5.5pt 柔光 + 流动虚线，方案后被否） |
+| 3.41–3.43 | 快捷控制条三轮重做：方形卡 → 长条玻璃卡 → 扁平 25pt 图标 + 11pt 文字在下 |
+| 3.44 | 快捷控制柔化：24pt monochrome、7pt 间距、行高 62、按压 0.96 |
+| 3.45 | 车图换右后 45° 官方图（pcauto g4），rembg 抠图 + 调色 |
+| 3.46 | 充电口锚点修正到盖板中心 `(0.684, 0.393)`，绕行路径改「向下 → 沿轮拱左前缘 → 贴地左拖」 |
+
+## 七、已知问题（重要，别重复踩）
+
+### 1. 国区拿不到官方逐趟行程 / 充电明细
+
+`POST {appCenter}/carownerservice/mileage/daily/detail/page` 对国区账号返回
+`{code:-1, data:null, message:"发生错误"}`；`charge/daily/detail/page` 通但恒 0 条。
+而两个接口的可用性探测 `…/vail/startTime/query` 都回 `code=0`——说明命名空间存在、
+签名鉴权全对，是服务端不给数据。
+
+证据链：8 种入参形态（秒/毫秒/日期 × 数字/字符串分页 × pageSize 20/50 × 带不带 timeZone）
+全 -1；3 条路径（含 `v3/api/drivingrecord/…`）、3 种车身号字段（`vin`/`carvin`/`carVin`）
+都试过；国区第三方项目 `leapmotor-mate-cn` 的 `docs/CHINA-MARKET.md` 明写
+「官方逐筆行程／充電歷史匯入｜尚未支援；不能用每日能耗假造逐筆行程」。
+
+已做的处理（`Core/LeapClient.swift`、`App/TripRecorder.swift`）：探测收敛到 3 条路径 ×
+3 种形态，成功就记住、连败 3 次后改为一天试一次；界面不再挂服务端原话，改成一句
+「官方明细暂不可用，下面的记录都来自本机」。
+
+**以后要再试**：唯一有依据的办法是抓官方 App 的包（Stream / Charles + 证书），
+看它到底打哪个 host、path、body。没有抓包就不要继续猜参数。
+
+### 2. 3D 车模不能用 `.realistic` 地图样式 / 高程
+
+首页车模是 WebView 渲的，地图（位置页）必须用平面 `.standard`：国内高程数据覆盖不全，
+用 3D 样式的地方会整屏空瓦片。
+
+### 3. 构建脚本必须 LF 行尾
+
+脚本改 `.yml` / `.sh` 时写成 CRLF，runner 会报 `env: bash\r: No such file or directory`
+（exit 127）。本地是 Windows 检出时全是 CRLF，仓库 `.gitattributes` 已强制
+`*.swift / *.sh / *.py / *.yml` 用 LF。
+
+### 4. Swift 侧的小坑
+
+- `Int` 不能直接传给 `CGFloat` 参数，写 `CGFloat(46 - row * 13)`。
+- 泛型结构体（`VehicleHero`）里不能有存储型 `static`，用计算属性。
+- 改完 Swift 先跑花括号配平脚本（剥注释和字符串后 depth 应为 0）再推，省一次 CI。
+
+## 八、凭据
+
+- GitHub PAT 不入库。自己建一个（classic，勾 `repo` + `workflow`），只放本机
+  `GH_TOKEN` 环境变量里。
+- 车控账号密码、操作密码都在设备钥匙串 / App 内，不在代码里。
+
+## 九、下一步待办
+
+1. 3.46 的充电枪路径要在**真机首页截图**上再核一遍：模拟器与真机布局比例有差异，
+   建议加一个「长按车图显示锚点十字线」的调试开关，一眼看出偏差方向。
+2. 快捷控制条在 iPhone SE 尺寸下的行高（62）是否挤压，需要真机确认。
+3. 充电记录接云端统计接口（`charge/statistic/days` 是通的，能对账）。
+4. 桌面小组件跟着新配色重画一版。
+5. 设置页还留着旧的圆角/间距，没跟 2.7 的设计令牌对齐。
+6. 云端明细见第七节第 1 条——抓包前别再试参数。

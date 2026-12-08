@@ -1,0 +1,29 @@
+# macOS / Xcode
+.DS_Store
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+*.xcodeproj
+ios/LeapControl.xcodeproj/
+
+# 打包产物
+*.ipa
+*.zip
+*.dSYM
+*.log
+
+# Gradle / Kotlin
+.gradle/
+local.properties
+android/build/
+android/app/build/
+
+# HarmonyOS / DevEco
+oh_modules/
+harmonyos/build/
+harmonyos/.hvigor/
+
+# Python（tools/ 里的辅助脚本会留缓存）
+__pycache__/
+*.pyc
