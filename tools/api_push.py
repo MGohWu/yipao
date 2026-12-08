@@ -17,6 +17,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -26,19 +27,33 @@ API = "https://api.github.com"
 
 
 def call(method: str, path: str, payload: dict | None = None) -> dict:
+    """带重试：本项目的网络里 502/503 和 429 很常见，一次失败不代表逻辑错。"""
     data = json.dumps(payload).encode() if payload is not None else None
-    req = urllib.request.Request(API + path, data=data, method=method)
-    req.add_header("Authorization", "token " + TOKEN)
-    req.add_header("Accept", "application/vnd.github+json")
-    if data:
-        req.add_header("Content-Type", "application/json")
-    try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            body = resp.read()
-            return json.loads(body.decode()) if body else {}
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", "replace")[:500]
-        raise SystemExit(f"{method} {path} -> {exc.code}\n{detail}")
+    last = ""
+    for attempt in range(6):
+        req = urllib.request.Request(API + path, data=data, method=method)
+        req.add_header("Authorization", "token " + TOKEN)
+        req.add_header("Accept", "application/vnd.github+json")
+        if data:
+            req.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                body = resp.read()
+                return json.loads(body.decode()) if body else {}
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:500]
+            last = f"{method} {path} -> {exc.code}\n{detail}"
+            if exc.code in (429, 500, 502, 503, 504) and attempt < 5:
+                time.sleep(2 + attempt * 2)
+                continue
+            raise SystemExit(last)
+        except urllib.error.URLError as exc:
+            last = f"{method} {path} -> {exc.reason}"
+            if attempt < 5:
+                time.sleep(2 + attempt * 2)
+                continue
+            raise SystemExit(last)
+    raise SystemExit(last or f"{method} {path} -> 未知错误")
 
 
 def repo_root() -> str:

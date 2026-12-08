@@ -1478,7 +1478,10 @@ private struct VehicleHero<Badge: View>: View {
 
     /// 两张图的缩放。左前 3/4 的包围盒（950/1100）比左后那张（1094/1100）窄，
     /// 要放大一档才能在同一个画布上看着一样大；再大就比侧后视角还壮了。
-    private static var idleCarScale: CGFloat { 0.845 }
+    /// 与 `chargeCarScale` 严格对齐车高（像素实测）：两张图原图车身高度都是 436px，
+    /// 之前 0.845 让平时态比插枪态高 11.2%，切换姿态时会「胀」一圈。
+    /// 宽度差是视角造成的（左前 3/4 的车身横向投影本来就短），不跟着配。
+    private static var idleCarScale: CGFloat { 0.76 }
     private static var chargeCarScale: CGFloat { 0.76 }
 
     /// 官方图层是透明背景的宽幅图（1125×525），车本身只占中间一条。
