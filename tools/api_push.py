@@ -56,6 +56,13 @@ def norm(p: str) -> str:
     return p.lstrip("/")
 
 
+def index_mode(root: str, rel: str) -> str:
+    """用 git 索引里的模式（100644 / 100755），Windows 检出也能把 build.sh 的可执行位带上。"""
+    out = subprocess.run(["git", "ls-files", "-s", "--", rel], cwd=root,
+                         capture_output=True, text=True).stdout.strip()
+    return out.split()[0] if out else "100644"
+
+
 def blob_of(root: str, rel: str) -> str:
     """按 .gitattributes 归一化后写进本地对象库，返回 blob sha。"""
     out = subprocess.run(["git", "hash-object", "-w", "--path", rel, "--", rel],
@@ -113,7 +120,7 @@ def main() -> int:
         expect[rel] = blob["sha"]
         print(f"  blob {rel}  {len(raw)}B")
     for rel in deletes:
-        entries.append({"path": norm(rel), "mode": "100644",
+        entries.append({"path": norm(rel), "mode": index_mode(root, rel),
                         "type": "blob", "sha": None})
         print(f"  del  {rel}")
 
