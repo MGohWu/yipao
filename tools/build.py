@@ -59,8 +59,19 @@ def main() -> int:
         return 2
     label = sys.argv[1] if len(sys.argv) > 1 else "macos-26-intel"
 
+    # `--run <id>`：直接接管一次已经投出去的 run（比如脚本自己认错了 run）。
+    if "--run" in sys.argv:
+        run_id = sys.argv[sys.argv.index("--run") + 1]
+        print(f"接管 run {run_id}")
+        return wait_and_download(run_id)
+
     head = call("GET", f"/repos/{REPO}/git/ref/heads/main")["object"]["sha"]
     print(f"main head: {head[:8]}  runner: {label}")
+
+    # 先记下现有的 run id。**不能只按 head_sha 认领**：同一个提交重投时，
+    # 上一次（比如排队被平台取消的那个）head_sha 一模一样，会认错成旧的。
+    before = {item["id"] for item in
+              call("GET", f"/repos/{REPO}/actions/runs?event=workflow_dispatch&per_page=20")["workflow_runs"]}
 
     call("POST", f"/repos/{REPO}/actions/workflows/{WORKFLOW}/dispatches",
          {"ref": "main", "inputs": {"runner_label": label}})
@@ -68,8 +79,10 @@ def main() -> int:
     run = None
     for _ in range(30):
         time.sleep(4)
-        runs = call("GET", f"/repos/{REPO}/actions/runs?event=workflow_dispatch&per_page=10")["workflow_runs"]
+        runs = call("GET", f"/repos/{REPO}/actions/runs?event=workflow_dispatch&per_page=20")["workflow_runs"]
         for item in runs:
+            if item["id"] in before:
+                continue
             if item["head_sha"] == head and item["path"].endswith(WORKFLOW):
                 run = item
                 break
@@ -79,7 +92,11 @@ def main() -> int:
         print("没找到属于这次提交的 run；去网页上确认一下（列表可能还在显示旧 run）")
         return 1
 
-    run_id = run["id"]
+    return wait_and_download(run["id"])
+
+
+def wait_and_download(run_id: int) -> int:
+    import re
     print(f"run {run_id}  https://github.com/{REPO}/actions/runs/{run_id}")
 
     last = ""
@@ -122,7 +139,6 @@ def main() -> int:
 
     version = ""
     try:
-        import re
         text = open("ios/project.yml", encoding="utf-8").read()
         version = re.search(r'MARKETING_VERSION:\s*"([^"]+)"', text).group(1)
     except Exception:
