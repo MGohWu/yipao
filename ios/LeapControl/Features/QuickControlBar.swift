@@ -76,6 +76,7 @@ enum QuickControl: String, CaseIterable, Identifiable {
 /// 车不支持的控制（判据见各 `Vehicle.supports*`）整格隐藏，项目不够一行就没有 chevron。
 struct QuickControlBar: View {
     /// 一行摆几个。9 项全支持时收起 4 个、展开后再摆两行（4 + 1）。
+    /// 宽屏（Duo 展开）会传 3，让控制条在右侧竖栏里排成方阵。
     private static let rowCapacity = 4
     /// 一行的高度。3.44 从 58 放到 62：图标与文字之间留了 7pt 的呼吸，
     /// 整格跟着长一点，两排之间才不会挤。
@@ -95,6 +96,9 @@ struct QuickControlBar: View {
     /// **双向跟随**，不是只收不回。之前只写了「收」，拔枪后第二排还藏着，
     /// 看起来就像上锁解锁这排被吃掉了。
     var collapseWhileCharging: Bool = false
+    /// 一行摆几个。手机上是 4（四列一排，两行放下 8 项）；
+    /// Duo 展开后控制条挪到右侧竖栏，那里只有 300pt 出头，摆 2~3 列才不挤。
+    var columns: Int = QuickControlBar.rowCapacity
     @State private var controls: [QuickControl]
     /// 展开状态记住：常用第二行的人不必每次进首页都点一下。默认展开。
     @AppStorage(Self.expandedKey) private var expanded = true
@@ -108,15 +112,20 @@ struct QuickControlBar: View {
         showSunshade: Binding<Bool>,
         showSunroof: Binding<Bool>,
         showFrunk: Binding<Bool>,
-        collapseWhileCharging: Bool = false
+        collapseWhileCharging: Bool = false,
+        columns: Int = QuickControlBar.rowCapacity
     ) {
         self.collapseWhileCharging = collapseWhileCharging
+        self.columns = columns
         _showTrunk = showTrunk
         _showSunshade = showSunshade
         _showSunroof = showSunroof
         _showFrunk = showFrunk
         _controls = State(initialValue: QuickControl.savedOrder)
     }
+
+    /// 实际每行容量。传进来的 `columns` 兜个底，别让 0 或负数把布局算崩。
+    private var capacity: Int { max(1, columns) }
 
     private var isDriving: Bool { store.state?.isDriving == true }
 
@@ -152,11 +161,11 @@ struct QuickControlBar: View {
 
     var body: some View {
         let visible = controls.filter(isSupported)
-        let overflow = visible.count > Self.rowCapacity
-        let firstRow = overflow ? Array(visible.prefix(Self.rowCapacity)) : visible
-        let rest = overflow ? Array(visible.dropFirst(Self.rowCapacity)) : []
-        let extraRows = stride(from: 0, to: rest.count, by: Self.rowCapacity).map {
-            Array(rest[$0..<min($0 + Self.rowCapacity, rest.count)])
+        let overflow = visible.count > capacity
+        let firstRow = overflow ? Array(visible.prefix(capacity)) : visible
+        let rest = overflow ? Array(visible.dropFirst(capacity)) : []
+        let extraRows = stride(from: 0, to: rest.count, by: capacity).map {
+            Array(rest[$0..<min($0 + capacity, rest.count)])
         }
         let showExtraRows = overflow && expanded
         let rowCount = 1 + (showExtraRows ? extraRows.count : 0)
@@ -166,7 +175,7 @@ struct QuickControlBar: View {
         LeapGlassContainer(spacing: 10) {
             VStack(spacing: 6) {
                 GeometryReader { proxy in
-                    let slotWidth = proxy.size.width / CGFloat(Self.rowCapacity)
+                    let slotWidth = proxy.size.width / CGFloat(capacity)
                     VStack(spacing: Self.rowSpacing) {
                         row(firstRow, slotWidth: slotWidth)
                         if showExtraRows {
@@ -211,8 +220,8 @@ struct QuickControlBar: View {
     private func row(_ items: [QuickControl], slotWidth: CGFloat) -> some View {
         HStack(spacing: 0) {
             ForEach(items) { slot($0, width: slotWidth) }
-            if items.count < Self.rowCapacity {
-                ForEach(0..<(Self.rowCapacity - items.count), id: \.self) { _ in
+            if items.count < capacity {
+                ForEach(0..<(capacity - items.count), id: \.self) { _ in
                     Color.clear.frame(width: slotWidth, height: 1)
                 }
             }

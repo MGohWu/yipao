@@ -91,6 +91,7 @@ struct HomeView: View {
     /// 分屏 / 侧栏窗口可能只有 300pt 宽却还是 regular 尺寸类（宽屏排版硬塞进
     /// 窄窗口，卡片全挤一起），也可能窗口拉到 600pt 以上仍是 compact（该宽不宽）。
     @State private var containerWidth: CGFloat = 0
+    @State private var containerHeight: CGFloat = 0
 
     /// 到了无障碍字号，横排的东西基本都放不下了，几处布局要换成竖排。
     private var isAccessibilitySize: Bool { dynamicTypeSize.isAccessibilitySize }
@@ -100,11 +101,49 @@ struct HomeView: View {
     private var isWideLayout: Bool {
         guard !isAccessibilitySize else { return false }
         // 还没量到宽度时退回尺寸类，避免首帧抖一下。
-        if containerWidth > 0 { return containerWidth >= 560 }
-        return hSizeClass == .regular
+        guard containerWidth > 0 else { return hSizeClass == .regular }
+        if containerWidth >= 560 { return true }
+        // 展开但不算宽：Duo 这类 1.4:1 的窗口横向只有 500 出头，可单列排下来
+        // 右边会空掉半屏，一样该走两栏。判据用「比高明显更宽」而不是固定宽度。
+        return containerWidth >= 470 && containerWidth > containerHeight * 1.12
     }
 
     private var state: VehicleState? { store.state }
+
+    /// 展开态右侧竖栏的宽度。按窗口宽度取 42%，夹在 250~360 之间：
+    /// 太窄三列按钮会挤，太宽车图那边就剩不下多少了。
+    private var quickRailWidth: CGFloat {
+        let base = containerWidth > 0 ? containerWidth : 390
+        return min(360, max(250, base * 0.42))
+    }
+
+    /// 充电卡。手机上是三段式里的一段，展开态挪到右栏顶部——
+    /// 插着枪时「还要多久」比车况更该在视线里。
+    @ViewBuilder
+    private var chargeCardBlock: some View {
+        if showsChargeCard, let liveState = state {
+            ChargingCard(
+                state: liveState,
+                active: chargeRecorder.active,
+                finishedCharge: justFinishedCharge,
+                kwhPerPercent: chargeRecorder.kwhPerPercent
+            )
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+    }
+
+    /// 控制条。列数随形态走：手机 4 列，展开态右栏 3 列。
+    private func quickControls(columns: Int) -> some View {
+        QuickControlBar(
+            showTrunk: $showTrunk,
+            showSunshade: $showSunshade,
+            showSunroof: $showSunroof,
+            showFrunk: $showFrunk,
+            // 充电时收起第二排圆钮（给充电卡和状态卡让出首屏），拔枪后自动展回来。
+            collapseWhileCharging: isChargingNow,
+            columns: columns
+        )
+    }
 
     /// 在不在充电。`1149` 偶尔不报，所以功率够大也算——不然插着枪却不显示卡片。
     private var isChargingNow: Bool {
@@ -150,30 +189,30 @@ struct HomeView: View {
                 GeometryReader { proxy in
                     ScrollView {
                         VStack(spacing: 14) {
-                            dashboardHeader
-                            VehicleHero(size: heroSize, badges: statusBadges)
+                            if isWideLayout {
+                                // **3.50 展开态（Duo）重排：左车右控。** 之前四列按钮
+                                // 挤在左边，右边半屏只有一条 Tab 导轨、全是空的。
+                                // 现在车图占左侧，控制条在右栏排成三列方阵，
+                                // 状态卡仍然整行铺在下面。
+                                HStack(alignment: .top, spacing: 18) {
+                                    VStack(spacing: 14) {
+                                        dashboardHeader
+                                        VehicleHero(size: heroSize, badges: statusBadges)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                            if showsChargeCard, let liveState = state {
-                                // 充电时这张卡提到控制条上方：插着枪，「还要多久」比什么都重要。
-                                // 充完后（枪没拔）它留着报「充电完成」，不是消失。
-                                ChargingCard(
-                                    state: liveState,
-                                    active: chargeRecorder.active,
-                                    finishedCharge: justFinishedCharge,
-                                    kwhPerPercent: chargeRecorder.kwhPerPercent
-                                )
-                                .transition(.opacity.combined(with: .move(edge: .top)))
+                                    VStack(spacing: 14) {
+                                        chargeCardBlock
+                                        quickControls(columns: 3)
+                                    }
+                                    .frame(width: quickRailWidth)
+                                }
+                            } else {
+                                dashboardHeader
+                                VehicleHero(size: heroSize, badges: statusBadges)
+                                chargeCardBlock
+                                quickControls(columns: 4)
                             }
-
-                            QuickControlBar(
-                                showTrunk: $showTrunk,
-                                showSunshade: $showSunshade,
-                                showSunroof: $showSunroof,
-                                showFrunk: $showFrunk,
-                                // 充电时收起第二排圆钮（给充电卡和状态卡让出首屏），
-                                // 拔枪后自动展回来。
-                                collapseWhileCharging: isChargingNow
-                            )
 
                             // 充电时这四张照摆：充电时正好是闲下来看车况的时候，
                             // 之前藏过一版，反馈是「怎么一充电就少了一排」。
@@ -185,18 +224,18 @@ struct HomeView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, headerTopInset)
                         .padding(.bottom, 10)
-                        // iPhone Duo 内屏（650pt 级）之外的更宽形态，内容收进居中主列，
-                        // 不让卡片无限摊开。Duo 内屏上这个上限不起作用——那里靠
-                        // 车图铺宽 + 状态卡四连排把宽度用掉。
-                        .frame(maxWidth: 720)
+                        // 手机上是 720；展开态放到 980，让左右两栏都有呼吸，
+                        // 再宽就收进居中主列，不让卡片无限摊开。
+                        .frame(maxWidth: isWideLayout ? 980 : 720)
                         // 展开/合上时整列重排（状态卡 2×2 ↔ 4 连排、主列宽度变化）
                         // 平滑过渡，和车的驶入动画同一拍。
                         .animation(.smooth(duration: 0.5), value: isWideLayout)
                         .frame(minHeight: proxy.size.height, alignment: .top)
                     }
                     .scrollIndicators(.hidden)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                        if abs(width - containerWidth) > 1 { containerWidth = width }
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                        if abs(size.width - containerWidth) > 1 { containerWidth = size.width }
+                        if abs(size.height - containerHeight) > 1 { containerHeight = size.height }
                     }
                     .refreshable { await store.refresh(refreshConfig: true) }
                 }
@@ -290,8 +329,13 @@ struct HomeView: View {
     /// 参照 LeapMore 那类同类应用的车况页——车占屏比例明显更大，上下留白才是车的呼吸。
     /// 车身光池、玻璃卡都在按比例放大，多出来的约 20pt 由上下留白吸收，卡片位置不动。
     private var heroSize: CGFloat {
-        // 下限从 140 放到 110：Duo 的浮窗可能只有 380pt 高，140 的车会把首屏吃光。
-        min(210, max(110, Self.windowHeight * 0.19))
+        // 展开态车图独占左栏，可以给得比手机大：窗口矮（380pt 级）时按 30% 取，
+        // 上下限夹住——太小看不出车型，太大把控制条挤下去。
+        if isWideLayout {
+            return min(230, max(150, Self.windowHeight * 0.30))
+        }
+        // 手机竖屏：下限从 140 放到 110，Duo 的外屏/浮窗可能只有 380pt 高。
+        return min(210, max(110, Self.windowHeight * 0.19))
     }
 
     /// 隐藏系统内联导航栏后,标题到状态栏的间距改由自己给,并按屏幕高度自适应:
