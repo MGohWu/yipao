@@ -10,8 +10,8 @@ settings:
   base:
     # 这两项会生成 CFBundleShortVersionString / CFBundleVersion。
     # 缺了它们，App 扩展安装时会报 "Invalid placeholder attributes"。
-    MARKETING_VERSION: "3.48"
-    CURRENT_PROJECT_VERSION: "1796731081"
+    MARKETING_VERSION: "3.49"
+    CURRENT_PROJECT_VERSION: "1796731891"
     SWIFT_VERSION: "6.0"
     SWIFT_APPROACHABLE_CONCURRENCY: YES
     # 填你自己的 Apple Team ID（10 位），见 README「签名」。
@@ -38,7 +38,10 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Leap跑
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        # Duo 是可缩放窗口：锁死竖屏的话，横过来的窗口里系统只会把 App 塞进一条
+        # 竖屏信箱（上下黑边），Tab Bar 还会被窗口下沿切掉。横屏不另做一套排版，
+        # 交给 ScrollView + 宽屏构图（isWideLayout）顶着。
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_ENTITLEMENTS: LeapControl/LeapControl.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: LeapControl/Core/GMCrypto/LeapGMCrypto.h

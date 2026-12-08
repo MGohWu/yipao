@@ -264,17 +264,21 @@ struct HomeView: View {
         }
     }
 
-    /// 屏幕高度。车图和顶部间距都拿它当基准，**不能拿 `GeometryReader` 量到的可用高度**：
+    /// 窗口高度。车图和顶部间距都拿它当基准，**不能拿 `GeometryReader` 量到的可用高度**：
     /// 每个二级页都挂了 `.toolbar(.hidden, for: .tabBar)`，返回时 Tab Bar 是动画恢复的，
     /// pop 的第一帧首页量到的还是「没有 Tab Bar」那个大出约 49pt 的高度——车图先大 7%、
     /// 整块内容先高 13pt，再一起落回去，看着就是「返回时页面缩了一下」。
-    /// App 锁竖屏（见 `project.yml`），屏幕高度是常量，按它算才稳；
-    /// 顺带也免疫了弹窗、键盘这类临时改变可用高度的东西。
-    private static let screenHeight: CGFloat = {
+    ///
+    /// **3.49 起读窗口，不再读整块屏幕：** iPhone Duo 这类可缩放窗口里，同一个 App 可能跑在
+    /// 300×520 的浮窗里，而 `screen.bounds` 给的是整块屏——按它算，车图会大出一截、
+    /// 内容全被挤到可视区外（现象就是底部 Tab Bar 被窗口下沿切掉）。
+    /// `scene.coordinateSpace.bounds` 就是窗口自身，同样不受 Tab Bar 动画影响。
+    private static let windowHeight: CGFloat = {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        // 兜底只会在没有窗口的环境（Preview）里用上，取 iPhone 15/16 那档。
-        return scene?.screen.bounds.height ?? 852
+        guard let scene else { return 852 }   // 只在 Preview 这类没有窗口的环境里走到
+        let height = scene.coordinateSpace.bounds.height
+        return height > 200 ? height : 852
     }()
 
     /// 首页的第一视觉永远是车辆。车图按屏幕高度取 19%，并把范围钉住，
@@ -286,7 +290,8 @@ struct HomeView: View {
     /// 参照 LeapMore 那类同类应用的车况页——车占屏比例明显更大，上下留白才是车的呼吸。
     /// 车身光池、玻璃卡都在按比例放大，多出来的约 20pt 由上下留白吸收，卡片位置不动。
     private var heroSize: CGFloat {
-        min(210, max(140, Self.screenHeight * 0.19))
+        // 下限从 140 放到 110：Duo 的浮窗可能只有 380pt 高，140 的车会把首屏吃光。
+        min(210, max(110, Self.windowHeight * 0.19))
     }
 
     /// 隐藏系统内联导航栏后,标题到状态栏的间距改由自己给,并按屏幕高度自适应:
@@ -295,7 +300,7 @@ struct HomeView: View {
     /// 812 / 945 是原来那对阈值(按可用高度的 680 / 800)折算到屏幕高度的结果:
     /// SE=667、mini=812、15/16=852、Pro Max=932,各档间距与原先差 < 2pt。
     private var headerTopInset: CGFloat {
-        let t = min(1, max(0, (Self.screenHeight - 812) / (945 - 812)))
+        let t = min(1, max(0, (Self.windowHeight - 812) / (945 - 812)))
         return 42 - t * (42 - 10)   // 小屏 42(≈原导航栏)→ 大屏 10(留呼吸)
     }
 
