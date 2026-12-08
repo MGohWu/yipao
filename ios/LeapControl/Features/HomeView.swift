@@ -1333,30 +1333,40 @@ private struct VehicleHero<Badge: View>: View {
     /// 按车况叠出来的官方车图，没有就退回剪影。也充当 3D 加载期间的占位。
     @ViewBuilder
     private var staticVehicle: some View {
-        if showsRealCarPhoto, let real = Self.realCarPhoto {
+        if showsRealCarPhoto, let idle = Self.realCarPhotoIdle, let charging = Self.realCarPhotoCharging {
             // 用户点名要的形态：默认 2D 用**内置实车图**——26 款 C10 曦露紫的官方渲染，
-            // 已抠掉背景（`RealCarC10Purple`）。官方分层插画再准也是「示意图」的气质，
-            // 实车图一眼就是「我的车」。顺带把冷启动体验也修了：不再等图层包下载，
-            // 资源在包里，首屏就有车。
-            layer(real)
-                .frame(maxWidth: .infinity)
-                // 高度给足（和 3D 画布同一档），而不是让它自适应内容：
-                // C10 没有官方 3D 包，ZStack 里常常只有这一层，若高度塌到图本身那么高，
-                // `heroFeather` 从 80% 起步的底部羽化就会把车轮吃掉。撑到 1.8 倍后
-                // 车落在画布中间一条，和 3D 车一个待遇，羽化区只在真正的空白上。
-                .frame(height: size * Self.staticHeightRatio)
-                // 3.30：换成斜前 45° 官图后按用户要求收了一点。45° 框比正侧方
-                // （2.74:1）更方，同宽铺开时车体块头明显变大，0.78 折回来正好
-                // 比正侧版还小一圈；底部自带的那条接地阴影也跟着收进光池里。
-                .scaleEffect(0.76)
-                // 3.45：车图换成右后 45°，插枪时叠一条细充电线（照样图）。
-                // 锚点换算对齐这张图的实测包围盒和上面的 0.76——换图、改缩放时
-                // `ChargingCable` 里的常量要一起改。
-                .overlay {
-                    if showsChargeCable {
-                        ChargingCable(charging: cableIsCharging)
-                    }
+            // 已抠掉背景。官方分层插画再准也是「示意图」的气质，实车图一眼就是「我的车」。
+            // 顺带把冷启动体验也修了：不再等图层包下载，资源在包里，首屏就有车。
+            //
+            // **3.47：两种姿态。** 之前两张状态共用同一张左后 45° 图，用户的原话是
+            // 「平时应该是左侧往我这边，充电时应该把充电口往我这边展示」——
+            // 于是拆成：
+            // - 平时：左前 3/4（`RealCarC10PurpleFront`），车头朝观众左前方，
+            //   左侧身朝外、右侧身收进去；
+            // - 插枪：左后 3/4（`RealCarC10Purple`），充电口所在的后翼子板转到正面，
+            //   充电线就画在这张上。
+            // 两张图之间做 0.45s 交叉淡入，看起来像车在原地转了个身。
+            ZStack {
+                layer(idle)
+                    .scaleEffect(Self.idleCarScale)
+                    .opacity(showsChargeCable ? 0 : 1)
+                layer(charging)
+                    .scaleEffect(Self.chargeCarScale)
+                    .opacity(showsChargeCable ? 1 : 0)
+            }
+            // 高度给足（和 3D 画布同一档），而不是让它自适应内容：
+            // C10 没有官方 3D 包，ZStack 里常常只有这一层，若高度塌到图本身那么高，
+            // `heroFeather` 从 80% 起步的底部羽化就会把车轮吃掉。撑到 1.8 倍后
+            // 车落在画布中间一条，和 3D 车一个待遇，羽化区只在真正的空白上。
+            .frame(maxWidth: .infinity)
+            .frame(height: size * Self.staticHeightRatio)
+            // 充电线挂在**未缩放**的布局上，缩放系数在 `ChargingCable` 里自己乘。
+            .overlay {
+                if showsChargeCable {
+                    ChargingCable(charging: cableIsCharging)
                 }
+            }
+            .animation(.smooth(duration: 0.45), value: showsChargeCable)
         } else if let composition = store.carComposition {
             // 三段是分开的：充电层夹在车身和充电口盖中间，充电中要逐帧换。
             // 每段都是同一张 1125×525 的画布，按同样规则缩放就自动对齐。
@@ -1398,8 +1408,16 @@ private struct VehicleHero<Badge: View>: View {
         return true
     }
 
-    /// 内置实车图。`UIImage(named:)` 系统自带缓存，每次取的代价可以忽略。
-    private static var realCarPhoto: UIImage? { UIImage(named: "RealCarC10Purple") }
+    /// 平时（未插枪）的左前 3/4 图。
+    private static var realCarPhotoIdle: UIImage? { UIImage(named: "RealCarC10PurpleFront") }
+
+    /// 插枪时的左后 3/4 图——充电口在这一侧，线也画在这张上。
+    private static var realCarPhotoCharging: UIImage? { UIImage(named: "RealCarC10Purple") }
+
+    /// 两张图的缩放。左前 3/4 的包围盒（950/1100）比左后那张（1094/1100）窄，
+    /// 要放大一档才能在同一个画布上看着一样大；再大就比侧后视角还壮了。
+    private static var idleCarScale: CGFloat { 0.845 }
+    private static var chargeCarScale: CGFloat { 0.76 }
 
     /// 官方图层是透明背景的宽幅图（1125×525），车本身只占中间一条。
     /// 按高度约束会缩得很小，所以让它按宽度铺开，和官方 App 一样占满整行。
@@ -1417,7 +1435,8 @@ private struct VehicleHero<Badge: View>: View {
     /// ① 锚点 (0.680, 0.408) 看着像充电口，其实是盖板**下方**的腰线起点——
     ///    线顺着腰线滑下去，像没插上；② 把线往**右下**绕，方向反了。
     ///
-    /// 这张右后 45° 图上的真实情况（网格图实测）：
+    /// 这张左后 45° 图上的真实情况（网格图实测）。注意别被「车头朝左」骗了：
+    /// 车头朝左 = 我们看到的是**左侧身**，充电口（左后翼子板）正好在这面上：
     /// - **充电口盖**：圆角方形，中心约 (752, 175)，归一化 **(0.684, 0.393)**。
     /// - 盖板在轮拱最高点的**左前上方**，离后轮心（707, 350，半径 92）还有约 180px，
     ///   **不在轮正上方**——线直接往下走根本不碰轮胎，不需要绕。
@@ -1434,7 +1453,7 @@ private struct VehicleHero<Badge: View>: View {
         private static var portX: CGFloat { 0.684 }
         private static var portY: CGFloat { 0.393 }
         private static var imageAspect: CGFloat { 1100.0 / 445.0 }
-        private static var carScale: CGFloat { 0.76 }
+        private static var carScale: CGFloat { 0.76 }   // 与 VehicleHero.chargeCarScale 同步
 
         /// 线宽。样图里那条线相对车宽不到 1%，但那样在手机上细到看不见，
         /// 2.1pt 是「像一根真的充电线」又不抢车身的一档。
