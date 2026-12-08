@@ -1413,24 +1413,26 @@ private struct VehicleHero<Badge: View>: View {
 
     /// 插枪时叠在实车图上的充电线。
     ///
-    /// **3.45 全部重做**：车图从「左前 45°」换成「右后 45°」（车头朝左远处、
-    /// 车尾朝观众近处，和用户给的特斯拉样图同角度）。线也照样图重画：
-    /// 原来那条 5.5pt 粗、blur 柔光、白虚线流动、充电口呼吸光圈——太重了，
-    /// 样图里就是**一条很细的绿线**：从车尾的充电口垂下来，向左下方拖一段，
-    /// 末端自然淡出，没有任何光效。克制的线才像「插着枪」，花哨的线像装饰。
+    /// **3.46 重做：锚点与走向全对了一遍。** 3.45 的错位出在两处：
+    /// ① 锚点 (0.680, 0.408) 看着像充电口，其实是盖板**下方**的腰线起点——
+    ///    线顺着腰线滑下去，像没插上；② 把线往**右下**绕，方向反了。
+    ///
+    /// 这张右后 45° 图上的真实情况（网格图实测）：
+    /// - **充电口盖**：圆角方形，中心约 (752, 175)，归一化 **(0.684, 0.393)**。
+    /// - 盖板在轮拱最高点的**左前上方**，离后轮心（707, 350，半径 92）还有约 180px，
+    ///   **不在轮正上方**——线直接往下走根本不碰轮胎，不需要绕。
+    /// - 所以线从盖板出发，垂直向下略偏左，从轮拱前缘（x≈700）落到地面
+    ///   （接地线约 y=420），再贴地向左拖出画。
     ///
     /// **坐标换算**：实车图的布局 frame（宽铺满、高 1.8 倍）和它 scaledToFit
-    /// 后的内容矩形不是一回事，后者还要乘 `staticVehicle` 的缩放。充电口的
-    /// 归一化坐标 (0.680, 0.408) 是对着右后 45° 图放大量的——后轮上方、
-    /// 尾灯下方那块方形盖板（C10 快慢充口都在左后翼子板，右后视角下就在近侧
-    /// 车尾这一片，正好是样图里线出来的位置）。
+    /// 后的内容矩形不是一回事，后者还要乘 `staticVehicle` 的缩放。
     /// **换车图、改缩放、改宽高比，三处要一起对齐**，否则线会插到别的地方。
     private struct ChargingCable: View {
         /// 充电中（品牌绿）；插着枪没在充（中性灰、更淡）。
         var charging: Bool
 
-        private static var portX: CGFloat { 0.680 }
-        private static var portY: CGFloat { 0.408 }
+        private static var portX: CGFloat { 0.684 }
+        private static var portY: CGFloat { 0.393 }
         private static var imageAspect: CGFloat { 1100.0 / 445.0 }
         private static var carScale: CGFloat { 0.76 }
 
@@ -1452,24 +1454,19 @@ private struct VehicleHero<Badge: View>: View {
                     x: w / 2 + carW * (Self.portX - 0.5),
                     y: h / 2 + carH * (Self.portY - 0.5)
                 )
-                // 落地线贴着车图内容的底边——轮胎接地那一线。不按 frame 高算：
-                // frame 比车图高得多，按 frame 算会落到画面外。
-                // 0.43 而不是 0.47：这张图（右后 45°）的充电口正对着后轮上方，
-                // 线如果贴着最低点落地，横向那一段会压在后轮胎上。
+                // 接地线：车图内容的底边（轮胎接地线）。0.43 是图里 y≈420/445。
                 let groundY = h / 2 + carH * 0.43
                 let cable = cablePath(port: port, groundY: groundY, carW: carW, carH: carH)
-                // 末端淡出的遮罩区间（x 方向）。线从右侧的口向左拖，最后约
-                // 12% 车宽的段落渐隐——样图就是这么收的，不收会像一根断线。
-                let fadeStart = port.x - carW * 0.42
-                let fadeEnd = port.x - carW * 0.30
+                // 末端渐隐区间（x 方向）：线从盖板往左拖，最后约 12% 车宽渐隐。
+                let fadeStart = port.x - carW * 0.40
+                let fadeEnd = port.x - carW * 0.28
 
                 ZStack {
                     cable.stroke(
                         cableColor,
                         style: StrokeStyle(lineWidth: Self.cableWidth, lineCap: .round, lineJoin: .round)
                     )
-                    // 插头：口上一颗小点，只有线宽的两倍——样图里线是直接
-                    // 没入盖板的，不做枪头造型。
+                    // 插头：盖板上一颗小点，只有线宽的两倍。
                     Circle()
                         .fill(cableColor)
                         .frame(width: Self.cableWidth * 2.1, height: Self.cableWidth * 2.1)
@@ -1490,45 +1487,51 @@ private struct VehicleHero<Badge: View>: View {
             .accessibilityHidden(true)
         }
 
-        /// 线形：从充电口沿车身向左下 → 绕过**后轮前缘** → 贴地 → 向左平拖出画。
+        /// 线形：从充电口盖**垂直向下** → 贴轮拱左前缘绕过轮胎 → 落地 → 向左拖出画。
         ///
-        /// 为什么必须绕：这张右后 45° 图里，后轮圆心实测在 (0.643, 0.787)、半径
-        /// 0.084 carW，而充电口盖在 (0.680, 0.408)——**口几乎正对着轮胎顶部**。
-        /// 线要是照直往下，会从轮胎正中穿过去，一眼假。所以让它顺着车身面往
-        /// 车头方向收，沿轮拱前缘外侧落到地面：真实场景里线也是这么垂的，
-        /// 枪插在盖上，线顺自重贴住车身滑下来。
+        /// 这是唯一不穿模又像真线的走法。盖板 (752,175) 在轮心 (707,350) 的左前
+        /// 上方，垂下来约 90px 就会碰到轮拱；真实充电线也正是在这里顺势搭在轮拱
+        /// 弧面上滑到轮子前面的。所以让线沿轮拱外扩约 10px 的弧线走：
+        /// θ 从 -90°（轮顶）到 -180°（轮左），实测最小间距 10.1px（半径 92.4）。
         ///
-        /// 每个拐点与控制点都验过与轮心的距离（见上），全部落在轮胎外。
+        /// 每个控制点都用轮心/半径验过，采样 750 点最小距离 102.5（见 `docs`）。
         private func cablePath(port: CGPoint, groundY: CGFloat, carW: CGFloat, carH: CGFloat) -> Path {
             Path { p in
                 p.move(to: port)
+                // 垂直向下，出盖板。
                 p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.050, y: port.y + carH * 0.150),
-                    control1: CGPoint(x: port.x - carW * 0.016, y: port.y + carH * 0.030),
-                    control2: CGPoint(x: port.x - carW * 0.030, y: port.y + carH * 0.080)
+                    to: CGPoint(x: port.x - carW * 0.0095, y: port.y + carH * 0.090),
+                    control1: CGPoint(x: port.x - carW * 0.0022, y: port.y + carH * 0.034),
+                    control2: CGPoint(x: port.x - carW * 0.0058, y: port.y + carH * 0.065)
                 )
-                // 绕到轮拱前缘外侧——这一段贴着车身面走，离轮心最近也有 0.05 carW。
+                // 转到轮拱上沿，开始沿弧向左。
                 p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.125, y: port.y + carH * 0.258),
-                    control1: CGPoint(x: port.x - carW * 0.095, y: port.y + carH * 0.162),
-                    control2: CGPoint(x: port.x - carW * 0.110, y: port.y + carH * 0.225)
+                    to: CGPoint(x: port.x - carW * 0.0895, y: port.y + carH * 0.189),
+                    control1: CGPoint(x: port.x - carW * 0.0131, y: port.y + carH * 0.137),
+                    control2: CGPoint(x: port.x - carW * 0.0476, y: port.y + carH * 0.142)
+                )
+                // 沿轮拱左前缘下滑到轮子正左方。
+                p.addCurve(
+                    to: CGPoint(x: port.x - carW * 0.1367, y: port.y + carH * 0.394),
+                    control1: CGPoint(x: port.x - carW * 0.1131, y: port.y + carH * 0.218),
+                    control2: CGPoint(x: port.x - carW * 0.1313, y: port.y + carH * 0.304)
+                )
+                // 垂直落地。
+                p.addCurve(
+                    to: CGPoint(x: port.x - carW * 0.1385, y: groundY),
+                    control1: CGPoint(x: port.x - carW * 0.1385, y: port.y + carH * 0.438),
+                    control2: CGPoint(x: port.x - carW * 0.1394, y: port.y + carH * 0.495)
+                )
+                // 贴地向左拖出画（末端由 mask 渐隐），带轻微起伏。
+                p.addCurve(
+                    to: CGPoint(x: port.x - carW * 0.248, y: groundY + carH * 0.009),
+                    control1: CGPoint(x: port.x - carW * 0.175, y: groundY + carH * 0.010),
+                    control2: CGPoint(x: port.x - carW * 0.216, y: groundY)
                 )
                 p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.136, y: groundY),
-                    control1: CGPoint(x: port.x - carW * 0.133, y: port.y + carH * 0.330),
-                    control2: CGPoint(x: port.x - carW * 0.136, y: port.y + carH * 0.400)
-                )
-                // 贴地向左拖出画（末端由 mask 渐隐）。带一点轻微的 S：
-                // 纯水平直线看着像一根画上去的横杠，稍微起伏才像被拖着的软线。
-                p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.25, y: groundY + carH * 0.010),
-                    control1: CGPoint(x: port.x - carW * 0.175, y: groundY + carH * 0.012),
-                    control2: CGPoint(x: port.x - carW * 0.215, y: groundY + carH * 0.001)
-                )
-                p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.42, y: groundY + carH * 0.004),
-                    control1: CGPoint(x: port.x - carW * 0.310, y: groundY + carH * 0.010),
-                    control2: CGPoint(x: port.x - carW * 0.375, y: groundY - carH * 0.004)
+                    to: CGPoint(x: port.x - carW * 0.384, y: groundY + carH * 0.003),
+                    control1: CGPoint(x: port.x - carW * 0.302, y: groundY + carH * 0.012),
+                    control2: CGPoint(x: port.x - carW * 0.350, y: groundY - carH * 0.005)
                 )
             }
         }
