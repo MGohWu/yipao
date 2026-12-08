@@ -82,17 +82,27 @@ struct HomeView: View {
     @State private var path = NavigationPath()
     @Namespace private var glassNamespace
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// iPhone Duo 适配：7.6 寸内屏宽约 650pt，是 **regular 宽度**。
+    /// iPhone Duo 适配：7.6 寸内屏宽约 650pt。
     /// 单列全宽布局在那种宽度上会显得稀散（卡片拉得老长），宽屏下要换构图。
-    /// 外屏（5.4 寸 ≈ 390pt）仍是 compact，一切照旧。
+    /// **具体切不切宽屏看下面的 `isWideLayout`（实测宽度），不再看这个尺寸类。**
     @Environment(\.horizontalSizeClass) private var hSizeClass
+
+    /// 内容区实测宽度。**不能用尺寸类代替**：iPhone Duo 这类折叠机，
+    /// 分屏 / 侧栏窗口可能只有 300pt 宽却还是 regular 尺寸类（宽屏排版硬塞进
+    /// 窄窗口，卡片全挤一起），也可能窗口拉到 600pt 以上仍是 compact（该宽不宽）。
+    @State private var containerWidth: CGFloat = 0
 
     /// 到了无障碍字号，横排的东西基本都放不下了，几处布局要换成竖排。
     private var isAccessibilitySize: Bool { dynamicTypeSize.isAccessibilitySize }
 
-    /// 宽屏构图（iPhone Duo 内屏 / 将来任何 ≥600pt 宽的形态）。
+    /// 宽屏构图（iPhone Duo 内屏 / 将来任何足够宽的形态）。
     /// 无障碍字号下不启用——那套排版本来就要尽量竖着排。
-    private var isWideLayout: Bool { hSizeClass == .regular && !isAccessibilitySize }
+    private var isWideLayout: Bool {
+        guard !isAccessibilitySize else { return false }
+        // 还没量到宽度时退回尺寸类，避免首帧抖一下。
+        if containerWidth > 0 { return containerWidth >= 560 }
+        return hSizeClass == .regular
+    }
 
     private var state: VehicleState? { store.state }
 
@@ -185,6 +195,9 @@ struct HomeView: View {
                         .frame(minHeight: proxy.size.height, alignment: .top)
                     }
                     .scrollIndicators(.hidden)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                        if abs(width - containerWidth) > 1 { containerWidth = width }
+                    }
                     .refreshable { await store.refresh(refreshConfig: true) }
                 }
             }
