@@ -44,8 +44,9 @@ open LeapControl.xcodeproj
 
 ```bash
 export GH_TOKEN=<你的 PAT，classic，勾 repo + workflow>
-./tools/build.sh                 # 默认 macos-26-intel
-./tools/build.sh xcode-27        # 要 iOS 27 SDK / Duo 侧边控件形态时
+python3 tools/build.py            # 默认 macos-26-intel
+python3 tools/build.py xcode-27   # 要 iOS 27 SDK / Duo 侧边控件形态时
+bash tools/build.sh ...           # 同一个东西的薄壳，嫌 python3 长就用它
 ```
 
 脚本 dispatch → 轮询 → 下载 artifact → 就地解出 `.ipa`。
