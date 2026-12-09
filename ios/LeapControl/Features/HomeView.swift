@@ -225,25 +225,34 @@ struct HomeView: View {
         }
     }
 
-    /// 左栏：两块读数卡 + 两个胶囊入口 + 一列入口清单。
+    /// 左栏：照小米汽车车控页的排法——两块正方形读数卡、两枚并排的功能胶囊、
+    /// 最后一整张入口清单。
+    ///
+    /// 卡片的层级和视频里一致：左上角大数字 + 单位，下面一行说明，
+    /// 右上角一枚圆形图标，底部一条浅浅的信息带（车位、设定温度这类「补充」）。
+    /// 3.54 之前这里垫的是比例条，数字下面那条细线在小屏上根本看不出电量差，
+    /// 反而把卡片切成三截；换成信息带之后同一块面积能多放一句有用的话。
     private var wideSidePanel: some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                wideTile(
-                    title: "剩余电量",
+                wideMetricCard(
                     value: state?.soc.map(String.init) ?? "--",
                     unit: "%",
-                    fraction: socFraction,
-                    barTint: LeapStyle.accent
+                    title: "剩余电量",
+                    footer: "续航 \(rangeValueText) km",
+                    icon: "bolt.fill",
+                    iconTint: LeapStyle.accent
                 )
-                wideTile(
-                    title: "剩余续航",
-                    value: rangeValueText,
-                    unit: "km",
-                    fraction: socFraction,
-                    barTint: .white.opacity(0.85)
+                wideMetricCard(
+                    value: displayedTemp.map { String(Int($0.rounded())) } ?? "--",
+                    unit: "°",
+                    title: "车内温度",
+                    footer: store.climateOn ? "设定 \(store.climateTemperature)°C" : "空调已关闭",
+                    icon: "fan.fill",
+                    iconTint: nil
                 )
             }
+            .frame(height: wideMetricCardHeight)
 
             HStack(spacing: 10) {
                 widePill("充电", icon: "bolt.fill", tint: LeapStyle.accent.opacity(0.95)) {
@@ -258,51 +267,84 @@ struct HomeView: View {
             // 「还要多久」得有个地方落脚。
             chargeCardBlock
 
+            // 清单行高按剩余高度算（见 `wideMenuRowHeight`）：Duo 内屏高一些行就松一些，
+            // 更扁的窗口压到 44 的下限，最后一行不会顶出屏幕。
             wideMenuCard
-
-            Spacer(minLength: 0)
         }
         .frame(width: wideSideWidth)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    /// 一块读数卡：标题 / 大数字 + 单位 / 一条细比例条。
-    private func wideTile(
-        title: String,
+    /// 读数卡边长。视频里两块卡基本是正方形；按左栏宽度的一半取，
+    /// 窄窗口下再兜一个 104 的下限，免得数字被压成两行。
+    private var wideMetricCardHeight: CGFloat {
+        max(104, (wideSideWidth - 10) / 2)
+    }
+
+    /// 清单行高。左栏总高 = 页边距 40 + 顶栏 46 + 间距 14 之后剩下的那些，
+    /// 扣掉两块卡、两枚胶囊、四条 10pt 间距和清单自身的 8pt 内边距，五等分。
+    /// 夹在 44~58：44 是还看得出「一行」的下限，58 再高就散架了。
+    private var wideMenuRowHeight: CGFloat {
+        let base = containerHeight > 0 ? containerHeight : 560
+        let left = base - 40 - 46 - 14 - 20 - wideMetricCardHeight - 10 - 46 - 10 - 8
+        return min(58, max(44, left / 5))
+    }
+
+    /// 一块读数卡：大数字 + 单位 / 说明 / 右上角图标 / 底部信息带。
+    private func wideMetricCard(
         value: String,
         unit: String,
-        fraction: Double,
-        barTint: Color
+        title: String,
+        footer: String,
+        icon: String,
+        iconTint: Color?
     ) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text(title)
-                .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.62))
-                .lineLimit(1)
-
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value)
-                    .font(.system(size: 24, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(unit)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
-            }
-
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.18))
-                    Capsule()
-                        .fill(barTint)
-                        .frame(width: proxy.size.width * min(1, max(0, fraction)))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 6) {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text(value)
+                            .font(.system(size: 27, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.62)
+                            .contentTransition(.numericText())
+                        Text(unit)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                    Text(title)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.62))
+                        .lineLimit(1)
                 }
+
+                Spacer(minLength: 0)
+
+                Image(systemName: icon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(iconTint ?? .white.opacity(0.85))
+                    .frame(width: 26, height: 26)
+                    .background(.white.opacity(0.14), in: .circle)
             }
-            .frame(height: 4)
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+
+            Spacer(minLength: 8)
+
+            Text(footer)
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.55))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 24)
+                .background(.white.opacity(0.09), in: .rect(cornerRadius: 9, style: .continuous))
+                .padding(.horizontal, 6)
+                .padding(.bottom, 6)
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(.white.opacity(0.10), in: .rect(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -310,23 +352,26 @@ struct HomeView: View {
         )
     }
 
-    /// 一枚横向胶囊入口（充电 / 空调）。
+    /// 一枚横向胶囊入口（充电 / 空调）。图标套一枚圆底，和视频里那两枚
+    /// 「遥控泊车辅助 / 直线移车辅助」同一个骨架。
     private func widePill(_ title: String, icon: String, tint: Color?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 Image(systemName: icon)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(tint ?? .white.opacity(0.9))
+                    .frame(width: 26, height: 26)
+                    .background(.white.opacity(0.12), in: .circle)
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
-                Spacer(minLength: 0)
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
             }
-            .foregroundStyle(tint ?? .white.opacity(0.9))
-            .padding(.horizontal, 13)
-            .frame(height: 40)
             .frame(maxWidth: .infinity)
-            .background(.white.opacity(0.10), in: .rect(cornerRadius: 14, style: .continuous))
+            .frame(height: 46)
+            .background(.white.opacity(0.10), in: .rect(cornerRadius: 15, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
                     .stroke(.white.opacity(0.12), lineWidth: 1)
             )
             .contentShape(.rect)
@@ -335,7 +380,7 @@ struct HomeView: View {
     }
 
     /// 左栏底部那列入口。原来铺在底部的四张状态卡，展开后收进这一列，
-    /// 一行一项，和手机上的层级保持一致。
+    /// 一行一项。行高比竖屏那套放大到 56——展开态是「看」的界面，手指离得远。
     private var wideMenuCard: some View {
         VStack(spacing: 0) {
             wideRow(icon: "location.fill", title: "车辆位置", detail: store.locationName) {
@@ -370,7 +415,7 @@ struct HomeView: View {
         Rectangle()
             .fill(.white.opacity(0.08))
             .frame(height: 1)
-            .padding(.leading, 42)
+            .padding(.leading, 50)
     }
 
     private func wideRow(
@@ -380,14 +425,16 @@ struct HomeView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 11) {
                 Image(systemName: icon)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.72))
-                    .frame(width: 18)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .frame(width: 26, height: 26)
+                    .overlay(Circle().stroke(.white.opacity(0.22), lineWidth: 1))
                 Text(title)
                     .font(.system(size: 14))
                     .foregroundStyle(.white)
+                    .lineLimit(1)
                 Spacer(minLength: 8)
                 if let detail, !detail.isEmpty {
                     Text(detail)
@@ -400,8 +447,8 @@ struct HomeView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.32))
             }
-            .padding(.horizontal, 14)
-            .frame(height: 46)
+            .padding(.horizontal, 12)
+            .frame(height: wideMenuRowHeight)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
