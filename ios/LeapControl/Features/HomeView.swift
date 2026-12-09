@@ -110,11 +110,15 @@ struct HomeView: View {
 
     private var state: VehicleState? { store.state }
 
-    /// 展开态右侧竖栏的宽度。按窗口宽度取 42%，夹在 250~360 之间：
-    /// 太窄三列按钮会挤，太宽车图那边就剩不下多少了。
+    /// 展开态右侧竖栏的宽度。按窗口宽度取 34%，夹在 210~330 之间。
+    ///
+    /// 3.50 初版是 42%（250~360）：三列按钮是宽裕了，但左栏只剩不到 200pt，
+    /// 车图先撞宽度，车身因此只有屏宽的 1/3，看着像缩略图。
+    /// 收到 34% 后三列仍是 70pt/格（图标 24 + 文字 11pt 放得下），
+    /// 让出来的宽度全部给车——这是展开态「车要大」最直接的杠杆。
     private var quickRailWidth: CGFloat {
         let base = containerWidth > 0 ? containerWidth : 390
-        return min(360, max(250, base * 0.42))
+        return min(330, max(210, base * 0.34))
     }
 
     /// 充电卡。手机上是三段式里的一段，展开态挪到右栏顶部——
@@ -195,9 +199,19 @@ struct HomeView: View {
                                 // 现在车图占左侧，控制条在右栏排成三列方阵，
                                 // 状态卡仍然整行铺在下面。
                                 HStack(alignment: .top, spacing: 18) {
-                                    VStack(spacing: 14) {
+                                    VStack(spacing: 10) {
                                         dashboardHeader
-                                        VehicleHero(size: heroSize, badges: statusBadges)
+                                        // 展开态车图吃满左栏宽度**就是**车的实际大小：
+                                        // 这张实车图是 2.47:1，`scaledToFit` 永远先撞宽度。
+                                        // 所以左栏宽一档，车就大一档（见 `quickRailWidth`）。
+                                        // 画布高度同时收窄（`canvasRatio`），原先 1.8 倍会在
+                                        // 车上下各留近百点空白，把状态卡整个顶到屏幕外。
+                                        VehicleHero(
+                                            size: heroSize,
+                                            badges: statusBadges,
+                                            canvasRatio: 1.05,
+                                            carBoost: 1.08
+                                        )
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -206,7 +220,14 @@ struct HomeView: View {
                                         quickControls(columns: 3)
                                     }
                                     .frame(width: quickRailWidth)
+                                    // 右栏内容比左栏（车）矮一截，贴顶会在下方留一块空洞。
+                                    // 让这块面板在车的高度里垂直居中，两栏读起来才是一组。
+                                    .frame(maxHeight: .infinity, alignment: .center)
                                 }
+
+                                // 车图收窄画布后整列会短于窗口，状态卡不该浮在半空——
+                                // 用 Spacer 把剩下的高度吃掉，四张卡仍然贴着底部。
+                                Spacer(minLength: 14)
                             } else {
                                 dashboardHeader
                                 VehicleHero(size: heroSize, badges: statusBadges)
@@ -1163,18 +1184,22 @@ private struct VehicleHero<Badge: View>: View {
     var size: CGFloat
     var badges: Badge
 
-    /// 2D 车图的高度上限，相对 ``size``。
+    /// 车图画布高度，相对 ``size`` 的倍数。
     ///
-    /// 原来是 1.35，量下来它把图卡死了：官方图层是 1125×525（2.14:1），在 6.3 吋上
-    /// 内容区有 370pt 宽，铺满需要 173pt 高，而 1.35 只给到 142pt——图被缩到 305pt 宽，
-    /// 两侧各空 32pt。于是图层边缘那圈羽化过的痕迹落在画面中间偏内的位置，比贴着
-    /// 屏幕边还显眼。
+    /// 手机竖屏维持 1.8：官方图层是 1125×525（2.14:1），在 6.3 吋上内容区 370pt 宽，
+    /// 铺满需要 173pt 高，1.35 那版只给到 142pt，图被卡到 305pt 宽、两侧各空 32pt。
+    /// 1.8 放它铺满整行，同时给画布更方的车型留上限。
     ///
-    /// 1.8 放它铺满整行。上限没有直接去掉：画布更方的车型（同一个包里就有 1125×1200
-    /// 的图层）不设限会长到 230pt 以上，把下面的卡片顶下去。多出来的高度还是从上下
-    /// 两个 Spacer 里拿，卡片位置不受影响。
-    /// （`VehicleHero` 是泛型，存储型 static 不让写，只能是计算属性。）
-    private static var staticHeightRatio: CGFloat { 1.8 }
+    /// **展开态传 1.05。** 那里车图在左栏里、宽度才是瓶颈，1.8 会在车上下各留近百点
+    /// 空白（图只占中间一条），把状态卡整个推出首屏。收到 1.05 是下限——再小，
+    /// `heroFeather` 从 80% 起的那道底部羽化就会啃到车轮。
+    var canvasRatio: CGFloat = 1.8
+
+    /// 车身的额外视觉放大。不改布局，只放大绘制（向两侧轻微出血）。
+    ///
+    /// 展开态用 1.08：左栏宽 230 出头，车宽正好顶着栏宽，再靠这一档把它撑到接近
+    /// 「车占主视觉」的量感，同时 8% 的出血落在 16pt 页边距与 18pt 栏距里，不会压到按钮。
+    var carBoost: CGFloat = 1
 
     /// 3D 首帧出来之前先盖着占位图，避免露出一块空白的画布。
     @State private var is3DReady = false
@@ -1266,7 +1291,12 @@ private struct VehicleHero<Badge: View>: View {
                 }
                 // 占位一直垫在底下：3D 渲不出来时（车型没适配、WebGL 挂了）
                 // 它就是最终画面，而不是留一块空白。门窗开着且 3D 就绪时才让位。
-                staticVehicle.opacity(shows3D && is3DReady ? 0 : 1)
+                staticVehicle
+                    .opacity(shows3D && is3DReady ? 0 : 1)
+                    // 视觉放大放在整块 2D 车图上（含充电线、含实车图/分层图/剪影三条分支）：
+                    // 展开态左栏宽度就是车的上限，靠这一档把量感撑起来，且三条回退分支
+                    // 大小一致，开门切图层时不会突然胀一圈。
+                    .scaleEffect(carBoost)
             }
             // 门窗一开一关在 2D/3D 之间切换：两层交叉淡入淡出，
             // 别让哪一帧两层都半透明叠出「两辆车」。
@@ -1420,8 +1450,11 @@ private struct VehicleHero<Badge: View>: View {
             // C10 没有官方 3D 包，ZStack 里常常只有这一层，若高度塌到图本身那么高，
             // `heroFeather` 从 80% 起步的底部羽化就会把车轮吃掉。撑到 1.8 倍后
             // 车落在画布中间一条，和 3D 车一个待遇，羽化区只在真正的空白上。
+            //
+            // 展开态由 `canvasRatio` 收到 1.05：图宽已经顶着栏宽、图高只有 96pt 上下，
+            // 再按 1.8 撑就是纯空白。1.05 是「车底刚好落在羽化起点上方」的下限。
             .frame(maxWidth: .infinity)
-            .frame(height: size * Self.staticHeightRatio)
+            .frame(height: size * canvasRatio)
             // 充电线挂在**未缩放**的布局上，缩放系数在 `ChargingCable` 里自己乘。
             .overlay {
                 if showsChargeCable {
@@ -1438,12 +1471,12 @@ private struct VehicleHero<Badge: View>: View {
                 if let top = composition.top { layer(top) }
             }
             .frame(maxWidth: .infinity)
-            .frame(maxHeight: size * Self.staticHeightRatio)
+            .frame(maxHeight: size * canvasRatio)
         } else if let carImage = store.carImage {
             // 冷启动缓存的那张，图层还没叠好时先顶上。
             layer(carImage)
                 .frame(maxWidth: .infinity)
-                .frame(maxHeight: size * Self.staticHeightRatio)
+                .frame(maxHeight: size * canvasRatio)
         } else {
             Image(systemName: "car.side.fill")
                 .font(.system(size: size, weight: .thin))

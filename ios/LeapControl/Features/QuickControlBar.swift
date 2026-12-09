@@ -216,16 +216,18 @@ struct QuickControlBar: View {
         .padding(.vertical, 2)
     }
 
-    /// 摆一行控制格。不足一行时补空，格子宽度不变，列才对得齐。
+    /// 摆一行控制格。格子宽度固定，列才对得齐；**不满一行时整行居中**。
+    ///
+    /// 展开态是 3 列、7 项，最后一行只剩「遮阳帘」一个——靠左排会空出两格，
+    /// 看着像漏了两个按钮，居中后才是「收尾」的读法。
     private func row(_ items: [QuickControl], slotWidth: CGFloat) -> some View {
         HStack(spacing: 0) {
             ForEach(items) { slot($0, width: slotWidth) }
-            if items.count < capacity {
-                ForEach(0..<(capacity - items.count), id: \.self) { _ in
-                    Color.clear.frame(width: slotWidth, height: 1)
-                }
-            }
         }
+        .frame(
+            width: slotWidth * CGFloat(capacity),
+            alignment: items.count < capacity ? .center : .leading
+        )
     }
 
     private var expandToggle: some View {
