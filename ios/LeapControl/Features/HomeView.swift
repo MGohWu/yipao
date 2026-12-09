@@ -212,6 +212,7 @@ struct HomeView: View {
                                             canvasRatio: 1.05,
                                             carBoost: 1.08
                                         )
+                                        rangeReadout
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -230,7 +231,21 @@ struct HomeView: View {
                                 Spacer(minLength: 14)
                             } else {
                                 dashboardHeader
-                                VehicleHero(size: heroSize, badges: statusBadges)
+                                // 3.52 特斯拉式：车图向左右各出血 12pt（贴到距屏幕边 4pt），
+                                // 再用 `carBoost` 放大一成——单靠内容宽 358pt，车只占屏 49%，
+                                // 在特斯拉那种构图里车应该占七成以上。
+                                VehicleHero(
+                                    size: heroSize,
+                                    badges: statusBadges,
+                                    canvasRatio: phoneCanvasRatio,
+                                    carBoost: 1.10
+                                )
+                                .padding(.horizontal, -12)
+
+                                // 电量 / 续航从左上角挪到车下面：头部只留车名与状态，
+                                // 车与读数连成一组，才像「一屏只有车」。
+                                rangeReadout
+
                                 chargeCardBlock
                                 quickControls(columns: 4)
                             }
@@ -358,6 +373,21 @@ struct HomeView: View {
         // 手机竖屏：下限从 140 放到 110，Duo 的外屏/浮窗可能只有 380pt 高。
         return min(210, max(110, Self.windowHeight * 0.19))
     }
+
+    /// 竖屏车图画布的高度比。**按图自身的大小反推**，不再写死 1.8。
+    ///
+    /// 车图是 2.47:1，宽度才是瓶颈：内容宽 + 左右各 12 出血，再乘 1.1 的视觉放大，
+    /// 就是车在屏幕上的真实高度。画布只比它高 16%——这 16% 是给上下羽化和落影留的。
+    /// 写死 1.8 时，6.3 吋上画布 292、图只有 170，上下白扔 120pt。
+    /// 夹在 1.0~1.8 之间：矮窗口（Duo 外屏 110pt）不会被裁，长屏也不会撑破首屏。
+    private var phoneCanvasRatio: CGFloat {
+        let base = (containerWidth > 0 ? containerWidth : 390) - 8
+        let carHeight = base / Self.heroImageAspect * 1.10
+        return min(1.8, max(1.0, carHeight * 1.16 / max(1, heroSize)))
+    }
+
+    /// 内置实车图的宽高比（1100×445）。`ChargingCable` 里也有一份，两边改图要一起动。
+    private static let heroImageAspect: CGFloat = 1100.0 / 445.0
 
     /// 隐藏系统内联导航栏后,标题到状态栏的间距改由自己给,并按屏幕高度自适应:
     /// 小屏(SE / mini)维持原导航栏那段间距,标题位置几乎不变;屏越高收得越窄,
@@ -496,49 +526,54 @@ struct HomeView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .contentTransition(.numericText())
-
-            // 电量 / 续航收成两行小读数，跟在车名底下：左上角是阅读起点，
-            // 车名、状态、读数连成一组读完，视线正好落到车上。
-            // 车下的铭牌拿掉之后，中轴只留车，上下留白变大，更像「一屏只有车」。
-            NavigationLink(value: HomeRoute.charge) {
-                VStack(alignment: .leading, spacing: 8) {
-                    // 电量：绿条，轨道用同色低透明度——不同色系混着画，
-                    // 灰轨道配绿填充会让人以为条没填满。
-                    meterRow(
-                        value: state?.soc.map(String.init) ?? "--",
-                        unit: "%",
-                        fill: socFraction,
-                        tint: LeapStyle.accent,
-                        track: LeapStyle.accent.opacity(0.16)
-                    )
-                    // 续航：跟电量同一套字号和条高，只靠墨色深浅分主次——
-                    // 两行数字一大一小、条一厚一薄，看起来是没对齐的两组，不像一个仪表堆。
-                    meterRow(
-                        value: rangeValueText,
-                        unit: "km",
-                        fill: socFraction,
-                        tint: LeapStyle.ink.opacity(0.88),
-                        track: LeapStyle.ink.opacity(0.12)
-                    )
-                    // 增程车多一条小油量条；纯电车没有这个信号，自然不出现。
-                    if let fuel = state?.gasolinePercent {
-                        meterRow(
-                            value: String(fuel),
-                            unit: "%",
-                            fill: Double(fuel) / 100,
-                            tint: LeapStyle.ink.opacity(0.88),
-                            track: LeapStyle.ink.opacity(0.12)
-                        )
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 2)
+    }
+
+    /// 电量 / 续航 / 油量读数。**3.52 起从左上角搬到车图下方**，横排一条。
+    ///
+    /// 特斯拉就是这么摆的：头部只留「车名 + 状态」，两项读数贴着车放，
+    /// 视线从车移到数字是同一段路。原先在左上角竖着堆两行，把车往下压了 60pt，
+    /// 车反而成了配角。
+    ///
+    /// 用 `FlowLayout` 而不是 `HStack`：增程车多一条油量，三条在窄屏放不下时
+    /// 自动换行，不会把读数压成省略号。
+    private var rangeReadout: some View {
+        NavigationLink(value: HomeRoute.charge) {
+            FlowLayout(spacing: 20) {
+                // 电量：绿条，轨道用同色低透明度——不同色系混着画，
+                // 灰轨道配绿填充会让人以为条没填满。
+                meterRow(
+                    value: state?.soc.map(String.init) ?? "--",
+                    unit: "%",
+                    fill: socFraction,
+                    tint: LeapStyle.accent,
+                    track: LeapStyle.accent.opacity(0.16)
+                )
+                // 续航：跟电量同一套字号和条高，只靠墨色深浅分主次。
+                meterRow(
+                    value: rangeValueText,
+                    unit: "km",
+                    fill: socFraction,
+                    tint: LeapStyle.ink.opacity(0.88),
+                    track: LeapStyle.ink.opacity(0.12)
+                )
+                // 增程车多一条小油量条；纯电车没有这个信号，自然不出现。
+                if let fuel = state?.gasolinePercent {
+                    meterRow(
+                        value: String(fuel),
+                        unit: "%",
+                        fill: Double(fuel) / 100,
+                        tint: LeapStyle.ink.opacity(0.88),
+                        track: LeapStyle.ink.opacity(0.12)
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     /// 电量占比。**必须先把 Int 转成 Double 再除**：写成 `Double((soc) / 100)`
@@ -1374,15 +1409,15 @@ private struct VehicleHero<Badge: View>: View {
     /// 车模的上下羽化。
     ///
     /// 顶部 6%：3D 画布被放大 1.16 倍之后，上沿是被硬切掉的，不羽化就会露出一条直线。
-    /// 底部从 80% 开始化开：3D 放大 1.16 之后车轮落在 0.75~0.85 这一带，
-    /// 羽化起点再往上就会把车轮一起吃掉，车像被切了一刀。
-    /// 2D 图层（1125×525）车只占中间一条，上下本来就是透明，这层对它是无害的。
+    /// 底部从 **92%** 开始化开（3.52 从 80% 提上来）：实车图里的两块轮下阴影已经清掉，
+    /// 80% 的起点会把车轮下沿一起啃掉，车看起来像悬浮。现在只软化最底那 8%，
+    /// 3D 放大 1.16 后车轮落在 0.75~0.88，正好在起点之上。
     private var heroFeather: some View {
         LinearGradient(
             stops: [
                 .init(color: .clear, location: 0),
                 .init(color: .white, location: 0.06),
-                .init(color: .white, location: 0.80),
+                .init(color: .white, location: 0.92),
                 .init(color: .clear, location: 1)
             ],
             startPoint: .top,
@@ -1390,31 +1425,25 @@ private struct VehicleHero<Badge: View>: View {
         )
     }
 
-    /// 车模的那块「地面」。3.32 特斯拉化：只留两层中性的接地阴影——
-    /// 环境光、彩色光池、地平线那套全拆了，特斯拉的车就是干干净净站在
-    /// 哑光画布上，靠一坨柔和的影子「落地」。
+    /// 车模的那块「地面」。
+    ///
+    /// **3.52：从两层椭圆改成一条横向光带。** 原来远影 + 近影两个椭圆，配上实车图
+    /// 自带的轮下阴影，截图里就是车轮下各挂一坨灰斑。现在图里的阴影已清掉，
+    /// 这里也只剩一条极扁、极淡、模糊开的横向光带——只负责「车落在地上」，
+    /// 不再有能被看成污渍的形状。
     ///
     /// 挂在 `.background` 里，不参与布局。
     private var heroGlow: some View {
         GeometryReader { proxy in
             let width = proxy.size.width
             let height = proxy.size.height
-            let groundY = height * 0.74
-            ZStack {
-                // 远影：宽而淡，往四周散开。
-                Ellipse()
-                    .fill(Color.black.opacity(colorScheme == .dark ? 0.40 : 0.10))
-                    .frame(width: width * 0.62, height: max(16, height * 0.06))
-                    .blur(radius: max(14, height * 0.06))
-                    .position(x: width / 2, y: groundY + height * 0.05)
-
-                // 近影：窄而实，贴在车轮正下方。
-                Ellipse()
-                    .fill(Color.black.opacity(colorScheme == .dark ? 0.55 : 0.16))
-                    .frame(width: width * 0.40, height: max(8, height * 0.028))
-                    .blur(radius: max(5, height * 0.022))
-                    .position(x: width / 2, y: groundY + height * 0.035)
-            }
+            Ellipse()
+                .fill(Color.black.opacity(colorScheme == .dark ? 0.26 : 0.07))
+                // 0.78 倍车宽、不到 2% 的高度：扁到看不出是椭圆，只剩一道雾。
+                .frame(width: width * 0.78, height: max(6, height * 0.018))
+                .blur(radius: max(14, height * 0.05))
+                // 接地线在画布 84% 左右（车轮底），光带压在这条线上。
+                .position(x: width / 2, y: height * 0.84)
         }
         // 影子原地等车：入场前先淡淡地在，车驶入刹停时它跟着 spring 加深到正常值
         // ——「停进车位」的感觉主要靠这一下。
