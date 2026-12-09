@@ -1442,8 +1442,10 @@ private struct VehicleHero<Badge: View>: View {
             let height = proxy.size.height
             Ellipse()
                 .fill(Color.black.opacity(colorScheme == .dark ? 0.26 : 0.07))
-                // 0.78 倍车宽、不到 2% 的高度：扁到看不出是椭圆，只剩一道雾。
-                .frame(width: width * 0.78, height: max(6, height * 0.018))
+                // 0.95 倍画布宽、不到 2% 的高度：扁到看不出是椭圆，只剩一道雾。
+                // 宽度跟着画布（≈ 车图宽）走，不再按车身包围盒缩——缩了会变成车底
+                // 中间一小块，反而像没擦干净的污点。
+                .frame(width: width * 0.95, height: max(6, height * 0.018))
                 .blur(radius: max(14, height * 0.05))
                 // 接地线在画布 86% 左右（车轮底），光带压在这条线上。
                 // 竖屏（图占画布 86%）与展开态（图占 60%）都够近，差几 pt 在模糊里看不出来。
