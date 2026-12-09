@@ -200,7 +200,8 @@ struct HomeView: View {
                                 // 状态卡仍然整行铺在下面。
                                 HStack(alignment: .top, spacing: 18) {
                                     VStack(spacing: 10) {
-                                        dashboardHeader
+                                        // 展开态用紧凑头（没有读数），电量/续航放到车下面。
+                                        compactHeader
                                         // 展开态车图吃满左栏宽度**就是**车的实际大小：
                                         // 这张实车图是 2.47:1，`scaledToFit` 永远先撞宽度。
                                         // 所以左栏宽一档，车就大一档（见 `quickRailWidth`）。
@@ -230,6 +231,7 @@ struct HomeView: View {
                                 // 用 Spacer 把剩下的高度吃掉，四张卡仍然贴着底部。
                                 Spacer(minLength: 14)
                             } else {
+                                // 竖屏：头部照旧带读数（`dashboardHeader`），下面不再重复一条。
                                 dashboardHeader
                                 // 3.52 特斯拉式：车图向左右各出血 12pt（贴到距屏幕边 4pt），
                                 // 再用 `carBoost` 放大一成——单靠内容宽 358pt，车只占屏 49%，
@@ -241,10 +243,6 @@ struct HomeView: View {
                                     carBoost: 1.10
                                 )
                                 .padding(.horizontal, -12)
-
-                                // 电量 / 续航从左上角挪到车下面：头部只留车名与状态，
-                                // 车与读数连成一组，才像「一屏只有车」。
-                                rangeReadout
 
                                 chargeCardBlock
                                 quickControls(columns: 4)
@@ -519,7 +517,8 @@ struct HomeView: View {
         return "\(today.count) 趟 · \(Int(km.rounded())) km"
     }
 
-    private var dashboardHeader: some View {
+    /// 车名 + 车况。**只有展开态用**（读数在车下面，见 `rangeReadout`）。
+    private var compactHeader: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(store.vehicleName)
                 .font(.title2.weight(.semibold))
@@ -534,11 +533,65 @@ struct HomeView: View {
         .padding(.top, 2)
     }
 
-    /// 电量 / 续航 / 油量读数。**3.52 起从左上角搬到车图下方**，横排一条。
+    /// 车名 + 车况 + 电量 / 续航 / 油量。**竖屏用，保持 3.51 的样子**。
     ///
-    /// 特斯拉就是这么摆的：头部只留「车名 + 状态」，两项读数贴着车放，
-    /// 视线从车移到数字是同一段路。原先在左上角竖着堆两行，把车往下压了 60pt，
-    /// 车反而成了配角。
+    /// 3.52 一度把所有形态的读数都搬到车下面，但竖屏的头部本来就窄，
+    /// 读数挪走之后车虽然大了，左上角空出一块、读数又离车太远。
+    /// 特斯拉式只管展开态（左右两栏、横向够宽），竖屏回原样。
+    private var dashboardHeader: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(store.vehicleName)
+                .font(.title2.weight(.semibold))
+                .lineLimit(1)
+            Text(subtitleWithTemp)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .contentTransition(.numericText())
+
+            // 电量 / 续航收成两行小读数，跟在车名底下：左上角是阅读起点，
+            // 车名、状态、读数连成一组读完，视线正好落到车上。
+            NavigationLink(value: HomeRoute.charge) {
+                VStack(alignment: .leading, spacing: 8) {
+                    meterRow(
+                        value: state?.soc.map(String.init) ?? "--",
+                        unit: "%",
+                        fill: socFraction,
+                        tint: LeapStyle.accent,
+                        track: LeapStyle.accent.opacity(0.16)
+                    )
+                    meterRow(
+                        value: rangeValueText,
+                        unit: "km",
+                        fill: socFraction,
+                        tint: LeapStyle.ink.opacity(0.88),
+                        track: LeapStyle.ink.opacity(0.12)
+                    )
+                    if let fuel = state?.gasolinePercent {
+                        meterRow(
+                            value: String(fuel),
+                            unit: "%",
+                            fill: Double(fuel) / 100,
+                            tint: LeapStyle.ink.opacity(0.88),
+                            track: LeapStyle.ink.opacity(0.12)
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 2)
+    }
+
+    /// 电量 / 续航 / 油量读数，横排一条。**只在展开态出现**（放在车图下方）。
+    ///
+    /// 展开态横向够宽，头部只留「车名 + 状态」，两项读数贴着车放，
+    /// 视线从车移到数字是同一段路；竖屏仍用 `dashboardHeader` 里那两行竖排读数，
+    /// 那边头部窄，读数挪到车下会离车太远、左上角还空一块。
     ///
     /// 用 `FlowLayout` 而不是 `HStack`：增程车多一条油量，三条在窄屏放不下时
     /// 自动换行，不会把读数压成省略号。
