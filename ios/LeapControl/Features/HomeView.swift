@@ -382,7 +382,10 @@ struct HomeView: View {
     /// 夹在 1.0~1.8 之间：矮窗口（Duo 外屏 110pt）不会被裁，长屏也不会撑破首屏。
     private var phoneCanvasRatio: CGFloat {
         let base = (containerWidth > 0 ? containerWidth : 390) - 8
-        let carHeight = base / Self.heroImageAspect * 1.10
+        // 图宽 → 图高，再乘两级缩放：`carBoost 1.10` 是视觉放大，
+        // `0.76` 是 `VehicleHero.idleCarScale`（车图在画布里的实际占比）。
+        // 少乘这一档，画布会比车高出 30pt，又白留一圈。
+        let carHeight = base / Self.heroImageAspect * 1.10 * 0.76
         return min(1.8, max(1.0, carHeight * 1.16 / max(1, heroSize)))
     }
 
@@ -1442,8 +1445,9 @@ private struct VehicleHero<Badge: View>: View {
                 // 0.78 倍车宽、不到 2% 的高度：扁到看不出是椭圆，只剩一道雾。
                 .frame(width: width * 0.78, height: max(6, height * 0.018))
                 .blur(radius: max(14, height * 0.05))
-                // 接地线在画布 84% 左右（车轮底），光带压在这条线上。
-                .position(x: width / 2, y: height * 0.84)
+                // 接地线在画布 86% 左右（车轮底），光带压在这条线上。
+                // 竖屏（图占画布 86%）与展开态（图占 60%）都够近，差几 pt 在模糊里看不出来。
+                .position(x: width / 2, y: height * 0.86)
         }
         // 影子原地等车：入场前先淡淡地在，车驶入刹停时它跟着 spring 加深到正常值
         // ——「停进车位」的感觉主要靠这一下。
