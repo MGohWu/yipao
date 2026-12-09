@@ -163,6 +163,61 @@ struct LeapBackground: View {
     }
 }
 
+/// 展开态（Duo 横向）的舞台背景：黄昏天光。
+///
+/// 竖屏那张白画布是为「一屏只有车」服务的；展开后左右各有栏目，
+/// 白底会让左边的浮层卡片没有依托。这里换成一片天光——顶部偏蓝紫、
+/// 接近地平线转暖、底部收回深蓝，车就像停在这块光里。
+///
+/// 只给 `isWideLayout` 用，竖屏仍是 `LeapBackground`（跟随系统明暗）。
+struct WideStageBackground: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let h = proxy.size.height
+            let w = proxy.size.width
+            ZStack {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color(red: 0.34, green: 0.38, blue: 0.70), location: 0.00),
+                        .init(color: Color(red: 0.19, green: 0.29, blue: 0.66), location: 0.30),
+                        .init(color: Color(red: 0.10, green: 0.20, blue: 0.53), location: 0.66),
+                        .init(color: Color(red: 0.06, green: 0.11, blue: 0.30), location: 1.00)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                // 右下方一团暖光：落日。压在车后面，让车头一侧亮起来。
+                RadialGradient(
+                    colors: [Color(red: 0.98, green: 0.70, blue: 0.54).opacity(0.50), .clear],
+                    center: .init(x: 0.74, y: 0.72),
+                    startRadius: 4,
+                    endRadius: max(w, h) * 0.42
+                )
+
+                // 地平线：一条极窄的亮带，落在车底那一线。
+                LinearGradient(
+                    colors: [.clear, Color.white.opacity(0.22), .clear],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: max(40, h * 0.08))
+                .blur(radius: 12)
+                .position(x: w * 0.58, y: h * 0.70)
+
+                // 四周压暗，视线收到中间。
+                RadialGradient(
+                    colors: [.clear, Color.black.opacity(0.28)],
+                    center: .center,
+                    startRadius: min(w, h) * 0.30,
+                    endRadius: max(w, h) * 0.78
+                )
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
 /// 玻璃卡片：内容 + 统一圆角 + 液态玻璃材质。
 struct GlassCard<Content: View>: View {
     var radius: CGFloat = LeapStyle.cardRadius

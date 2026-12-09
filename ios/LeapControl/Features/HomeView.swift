@@ -136,8 +136,12 @@ struct HomeView: View {
         }
     }
 
-    /// 控制条。列数随形态走：手机 4 列，展开态右栏 3 列。
-    private func quickControls(columns: Int) -> some View {
+    /// 控制条。列数随形态走：手机 4 列，展开态 4 列纯图标（车下面那排）。
+    private func quickControls(
+        columns: Int,
+        iconOnly: Bool = false,
+        foreground: Color? = nil
+    ) -> some View {
         QuickControlBar(
             showTrunk: $showTrunk,
             showSunshade: $showSunshade,
@@ -145,8 +149,328 @@ struct HomeView: View {
             showFrunk: $showFrunk,
             // 充电时收起第二排圆钮（给充电卡和状态卡让出首屏），拔枪后自动展回来。
             collapseWhileCharging: isChargingNow,
-            columns: columns
+            columns: columns,
+            iconOnly: iconOnly,
+            chrome: !iconOnly,
+            foreground: foreground
         )
+    }
+
+    // MARK: - 展开态（Duo）：左边浮层 / 右边车 / 最右导轨
+
+    /// 左栏宽度。0.33 倍窗口宽，夹在 250~360：再窄两块读数卡就摆不下，
+    /// 再宽车那边就掉成配角。
+    private var wideSideWidth: CGFloat {
+        let base = containerWidth > 0 ? containerWidth : 650
+        return min(320, max(220, base * 0.30))
+    }
+
+    /// 最右侧竖导轨。只放得下图标，44 是「40 触控区 + 两侧 2pt」。
+    private var wideRailWidth: CGFloat { 44 }
+
+    /// 车那块舞台的可用宽度：窗口减两侧页边距（各 20）、左栏、两条 16pt 间距、导轨。
+    private var wideStageWidth: CGFloat {
+        let base = containerWidth > 0 ? containerWidth : 650
+        return max(220, base - 40 - wideSideWidth - 32 - wideRailWidth)
+    }
+
+    private var wideContent: some View {
+        VStack(spacing: 14) {
+            wideTopBar
+            HStack(alignment: .top, spacing: 16) {
+                wideSidePanel
+                wideStage
+                wideRail
+            }
+        }
+    }
+
+    /// 顶部一行：左边车名与车况，右边电量 / 续航。
+    /// 照小米汽车那样平铺在背景上，不套卡片——展开态的「头」应该像车窗上沿，
+    /// 而不是又一张白底标题栏。
+    private var wideTopBar: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(store.vehicleName)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(subtitleWithTemp)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.62))
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(state?.soc.map(String.init) ?? "--")
+                    .font(.system(size: 30, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText())
+                Text("%")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.6))
+                Rectangle()
+                    .fill(.white.opacity(0.22))
+                    .frame(width: 1, height: 16)
+                    .padding(.horizontal, 5)
+                Text(rangeValueText)
+                    .font(.system(size: 16, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.9))
+                Text("km")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+        }
+    }
+
+    /// 左栏：两块读数卡 + 两个胶囊入口 + 一列入口清单。
+    private var wideSidePanel: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                wideTile(
+                    title: "剩余电量",
+                    value: state?.soc.map(String.init) ?? "--",
+                    unit: "%",
+                    fraction: socFraction,
+                    barTint: LeapStyle.accent
+                )
+                wideTile(
+                    title: "剩余续航",
+                    value: rangeValueText,
+                    unit: "km",
+                    fraction: socFraction,
+                    barTint: .white.opacity(0.85)
+                )
+            }
+
+            HStack(spacing: 10) {
+                widePill("充电", icon: "bolt.fill", tint: LeapStyle.accent.opacity(0.95)) {
+                    path.append(HomeRoute.charge)
+                }
+                widePill("空调", icon: "fan.fill", tint: nil) {
+                    path.append(HomeRoute.climate)
+                }
+            }
+
+            // 插着枪时充电卡跟到这里：展开态不摆状态栅格，
+            // 「还要多久」得有个地方落脚。
+            chargeCardBlock
+
+            wideMenuCard
+
+            Spacer(minLength: 0)
+        }
+        .frame(width: wideSideWidth)
+    }
+
+    /// 一块读数卡：标题 / 大数字 + 单位 / 一条细比例条。
+    private func wideTile(
+        title: String,
+        value: String,
+        unit: String,
+        fraction: Double,
+        barTint: Color
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(title)
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.62))
+                .lineLimit(1)
+
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value)
+                    .font(.system(size: 24, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(unit)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.18))
+                    Capsule()
+                        .fill(barTint)
+                        .frame(width: proxy.size.width * min(1, max(0, fraction)))
+                }
+            }
+            .frame(height: 4)
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.10), in: .rect(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(.white.opacity(0.12), lineWidth: 1)
+        )
+    }
+
+    /// 一枚横向胶囊入口（充电 / 空调）。
+    private func widePill(_ title: String, icon: String, tint: Color?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(tint ?? .white.opacity(0.9))
+            .padding(.horizontal, 13)
+            .frame(height: 40)
+            .frame(maxWidth: .infinity)
+            .background(.white.opacity(0.10), in: .rect(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(.white.opacity(0.12), lineWidth: 1)
+            )
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 左栏底部那列入口。原来铺在底部的四张状态卡，展开后收进这一列，
+    /// 一行一项，和手机上的层级保持一致。
+    private var wideMenuCard: some View {
+        VStack(spacing: 0) {
+            wideRow(icon: "location.fill", title: "车辆位置", detail: store.locationName) {
+                path.append(HomeRoute.location)
+            }
+            wideDivider
+            wideRow(icon: "road.lanes", title: "今日行程", detail: todayTripSummary) {
+                path.append(HomeRoute.tripHistory)
+            }
+            wideDivider
+            wideRow(icon: "chart.line.uptrend.xyaxis", title: "里程统计", detail: nil) {
+                path.append(HomeRoute.trips)
+            }
+            wideDivider
+            wideRow(icon: "gauge.with.dots.needle.bottom.50percent", title: "胎压", detail: tireSummary) {
+                showTires = true
+            }
+            wideDivider
+            wideRow(icon: "gearshape.fill", title: "设置", detail: nil) {
+                path.append(HomeRoute.settings)
+            }
+        }
+        .padding(.vertical, 4)
+        .background(.white.opacity(0.10), in: .rect(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(.white.opacity(0.12), lineWidth: 1)
+        )
+    }
+
+    private var wideDivider: some View {
+        Rectangle()
+            .fill(.white.opacity(0.08))
+            .frame(height: 1)
+            .padding(.leading, 42)
+    }
+
+    private func wideRow(
+        icon: String,
+        title: String,
+        detail: String?,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .frame(width: 18)
+                Text(title)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white)
+                Spacer(minLength: 8)
+                if let detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.32))
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 46)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 右侧舞台：车居中，车下一排纯图标，再往下是「更多控制」。
+    private var wideStage: some View {
+        let carHeight = wideStageWidth / Self.heroImageAspect
+        return VStack(spacing: 2) {
+            Spacer(minLength: 0)
+            VehicleHero(
+                size: carHeight,
+                badges: EmptyView(),
+                canvasRatio: 1.05
+            )
+            quickControls(columns: 4, iconOnly: true, foreground: .white)
+                .frame(width: wideStageWidth * 0.86)
+                .padding(.top, 2)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: max(300, containerHeight - 150))
+    }
+
+    /// 最右竖导轨：一级导航（车辆 / 功能 / 记录 / 设置）。
+    ///
+    /// 展开后底部那条 Tab Bar 离手太远，横向又浪费一整个高度；
+    /// 竖导轨既省地方，也让「车辆」这一项有个明确的高亮位置。
+    /// 切换走 `pendingDeepLink`，和桌面快捷方式用的是同一条通道。
+    private var wideRail: some View {
+        VStack(spacing: 4) {
+            wideRailItem(icon: "car.fill", label: "车辆", active: true) {}
+            wideRailItem(icon: "square.grid.2x2.fill", label: "功能", active: false) {
+                store.pendingDeepLink = "features"
+            }
+            wideRailItem(icon: "list.bullet.rectangle.fill", label: "记录", active: false) {
+                store.pendingDeepLink = "services"
+            }
+            wideRailItem(icon: "gearshape.fill", label: "设置", active: false) {
+                // 设置页在别的 Tab 下也有一份；这里直接压进当前栈，
+                // 不去碰 `pendingDeepLink`——那条通道会被首页自己的
+                // `onChange` 抢先解释成「push 设置页」，和切 Tab 打架。
+                path.append(HomeRoute.settings)
+            }
+        }
+        .padding(5)
+        .background(.white.opacity(0.08), in: .capsule)
+        .overlay(Capsule().stroke(.white.opacity(0.10), lineWidth: 1))
+    }
+
+    private func wideRailItem(
+        icon: String,
+        label: String,
+        active: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: active ? .semibold : .regular))
+                .foregroundStyle(active ? Color.white : Color.white.opacity(0.55))
+                .frame(width: 40, height: 40)
+                .background(
+                    active ? Color.white.opacity(0.16) : Color.clear,
+                    in: .rect(cornerRadius: 12, style: .continuous)
+                )
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     /// 在不在充电。`1149` 偶尔不报，所以功率够大也算——不然插着枪却不显示卡片。
@@ -186,7 +510,13 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
-                LeapBackground(tint: backgroundTint)
+                // 展开态换成「黄昏天光」舞台：左边一列浮层卡片、右边整块留白给车，
+                // 白画布在那套构图里会让卡片失去依托（见 `WideStageBackground`）。
+                if isWideLayout {
+                    WideStageBackground()
+                } else {
+                    LeapBackground(tint: backgroundTint)
+                }
 
                 // 高频控车属于车辆内容，而不是第二层导航。它跟着车辆舞台一起滚动，
                 // 底部只保留系统 Tab Bar，小屏或大字号则自然滚动查看其余车况。
@@ -194,42 +524,12 @@ struct HomeView: View {
                     ScrollView {
                         VStack(spacing: 14) {
                             if isWideLayout {
-                                // **3.50 展开态（Duo）重排：左车右控。** 之前四列按钮
-                                // 挤在左边，右边半屏只有一条 Tab 导轨、全是空的。
-                                // 现在车图占左侧，控制条在右栏排成三列方阵，
-                                // 状态卡仍然整行铺在下面。
-                                HStack(alignment: .top, spacing: 18) {
-                                    VStack(spacing: 10) {
-                                        // 展开态用紧凑头（没有读数），电量/续航放到车下面。
-                                        compactHeader
-                                        // 展开态车图吃满左栏宽度**就是**车的实际大小：
-                                        // 这张实车图是 2.47:1，`scaledToFit` 永远先撞宽度。
-                                        // 所以左栏宽一档，车就大一档（见 `quickRailWidth`）。
-                                        // 画布高度同时收窄（`canvasRatio`），原先 1.8 倍会在
-                                        // 车上下各留近百点空白，把状态卡整个顶到屏幕外。
-                                        VehicleHero(
-                                            size: heroSize,
-                                            badges: statusBadges,
-                                            canvasRatio: 1.05,
-                                            carBoost: 1.08
-                                        )
-                                        rangeReadout
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                                    VStack(spacing: 14) {
-                                        chargeCardBlock
-                                        quickControls(columns: 3)
-                                    }
-                                    .frame(width: quickRailWidth)
-                                    // 右栏内容比左栏（车）矮一截，贴顶会在下方留一块空洞。
-                                    // 让这块面板在车的高度里垂直居中，两栏读起来才是一组。
-                                    .frame(maxHeight: .infinity, alignment: .center)
-                                }
-
-                                // 车图收窄画布后整列会短于窗口，状态卡不该浮在半空——
-                                // 用 Spacer 把剩下的高度吃掉，四张卡仍然贴着底部。
-                                Spacer(minLength: 14)
+                                // **3.54 展开态照小米汽车那套改。**
+                                // 旧版是「左车右控」两栏：车在左、三列按钮方阵在右，
+                                // 看起来像一个放大版的手机页。展开态的屏幕是横向的，
+                                // 该像一块仪表台——左边一列浮层（读数、入口、列表），
+                                // 右边整块留给车，车下只放一排图标，最右一条竖导轨。
+                                wideContent
                             } else {
                                 // 竖屏：头部照旧带读数（`dashboardHeader`），下面不再重复一条。
                                 dashboardHeader
@@ -251,16 +551,19 @@ struct HomeView: View {
                             // 充电时这四张照摆：充电时正好是闲下来看车况的时候，
                             // 之前藏过一版，反馈是「怎么一充电就少了一排」。
                             // 腾地方的事交给控制条——充电开始时它的扩展排自动收起。
-                            statusGrid
-
-                            privacyNote
+                            // 展开态不摆：车况那四格的内容已经收进左栏列表，
+                            // 再铺一排会把车挤成一条。
+                            if !isWideLayout {
+                                statusGrid
+                                privacyNote
+                            }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, headerTopInset)
+                        .padding(.horizontal, isWideLayout ? 20 : 16)
+                        .padding(.top, isWideLayout ? 18 : headerTopInset)
                         .padding(.bottom, 10)
-                        // 手机上是 720；展开态放到 980，让左右两栏都有呼吸，
+                        // 手机上是 720；展开态放到 1100，让左右两栏都有呼吸，
                         // 再宽就收进居中主列，不让卡片无限摊开。
-                        .frame(maxWidth: isWideLayout ? 980 : 720)
+                        .frame(maxWidth: isWideLayout ? 1100 : 720)
                         // 展开/合上时整列重排（状态卡 2×2 ↔ 4 连排、主列宽度变化）
                         // 平滑过渡，和车的驶入动画同一拍。
                         .animation(.smooth(duration: 0.5), value: isWideLayout)

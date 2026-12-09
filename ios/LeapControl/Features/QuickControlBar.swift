@@ -99,6 +99,14 @@ struct QuickControlBar: View {
     /// 一行摆几个。手机上是 4（四列一排，两行放下 8 项）；
     /// Duo 展开后控制条挪到右侧竖栏，那里只有 300pt 出头，摆 2~3 列才不挤。
     var columns: Int = QuickControlBar.rowCapacity
+    /// 只画图标、不画文字。展开态（Duo）车下那排用这个形态：
+    /// 屏幕够宽，图标本身就够认，文字省下来给车。
+    var iconOnly: Bool = false
+    /// 外层那张玻璃卡。展开态的图标排直接坐在天光背景上，不要底板。
+    var chrome: Bool = true
+    /// 前景色覆盖。展开态背景是深色天光，`LeapStyle.ink`（浅色模式下近黑）
+    /// 在那上面看不见，由调用方传白色进来。
+    var foreground: Color?
     @State private var controls: [QuickControl]
     /// 展开状态记住：常用第二行的人不必每次进首页都点一下。默认展开。
     @AppStorage(Self.expandedKey) private var expanded = true
@@ -113,10 +121,16 @@ struct QuickControlBar: View {
         showSunroof: Binding<Bool>,
         showFrunk: Binding<Bool>,
         collapseWhileCharging: Bool = false,
-        columns: Int = QuickControlBar.rowCapacity
+        columns: Int = QuickControlBar.rowCapacity,
+        iconOnly: Bool = false,
+        chrome: Bool = true,
+        foreground: Color? = nil
     ) {
         self.collapseWhileCharging = collapseWhileCharging
         self.columns = columns
+        self.iconOnly = iconOnly
+        self.chrome = chrome
+        self.foreground = foreground
         _showTrunk = showTrunk
         _showSunshade = showSunshade
         _showSunroof = showSunroof
@@ -126,6 +140,19 @@ struct QuickControlBar: View {
 
     /// 实际每行容量。传进来的 `columns` 兜个底，别让 0 或负数把布局算崩。
     private var capacity: Int { max(1, columns) }
+
+    /// 一行的高度。纯图标排没有文字那一行，收一到 46。
+    private var rowHeight: CGFloat { iconOnly ? 46 : Self.rowHeight }
+
+    /// 套不套外层玻璃卡。展开态的图标排要「浮在天光上」，不要再加一层底板。
+    @ViewBuilder
+    private func chromeContainer<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if chrome {
+            LeapGlassContainer(spacing: 10) { content() }
+        } else {
+            content()
+        }
+    }
 
     private var isDriving: Bool { store.state?.isDriving == true }
 
@@ -172,7 +199,8 @@ struct QuickControlBar: View {
 
         // 3.42 外层是特斯拉那条横向长条玻璃卡：全宽、大圆角，里面一排
         // 「圆钮 + 右侧名称」（见 `QuickControlButton`）。
-        LeapGlassContainer(spacing: 10) {
+        // 展开态（`chrome == false`）不套卡：那排图标直接坐在天光背景上。
+        chromeContainer {
             VStack(spacing: 6) {
                 GeometryReader { proxy in
                     let slotWidth = proxy.size.width / CGFloat(capacity)
@@ -184,13 +212,15 @@ struct QuickControlBar: View {
                         }
                     }
                 }
-                .frame(height: Self.rowHeight * CGFloat(rowCount) + Self.rowSpacing * CGFloat(rowCount - 1))
+                .frame(height: rowHeight * CGFloat(rowCount) + Self.rowSpacing * CGFloat(rowCount - 1))
 
                 // chevron 不再挤在格子行尾：那里本来就只有 24pt，塞进去既不对称、
                 // 也让人以为它是第五个控制项。改成一条居中的小胶囊，写清「更多控制」。
                 if overflow { expandToggle }
             }
         }
+        .environment(\.quickControlIconOnly, iconOnly)
+        .environment(\.quickControlForeground, foreground)
         .commandBusy(store.isSendingCommand)
         // 充电时收起第二排（充电卡占了一大块，圆钮少一排，状态卡才不至于被顶出首屏），
         // 不充电时恢复展开。**两个方向都要走**：只收不放的话，拔了枪第二排还藏着，
@@ -241,10 +271,13 @@ struct QuickControlBar: View {
                     .rotationEffect(.degrees(expanded ? 180 : 0))
             }
             .font(.caption2.weight(.medium))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(foreground?.opacity(0.7) ?? Color.secondary)
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .background(LeapStyle.primaryLabel.opacity(0.05), in: .capsule)
+            .background(
+                (foreground?.opacity(0.12) ?? LeapStyle.primaryLabel.opacity(0.05)),
+                in: .capsule
+            )
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
@@ -253,7 +286,7 @@ struct QuickControlBar: View {
 
     private func slot(_ control: QuickControl, width: CGFloat) -> some View {
         controlButton(control)
-            .frame(width: width, height: 62)
+            .frame(width: width, height: rowHeight)
             .contentShape(
                 .dragPreview,
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -431,6 +464,9 @@ struct QuickControlButton: View {
     var action: () -> Void
     var disabled: Bool = false
 
+    @Environment(\.quickControlIconOnly) private var iconOnly
+    @Environment(\.quickControlForeground) private var foregroundOverride
+
     /// 每按一次加一，喂给 `.symbolEffect(.bounce)`。用计数而不是 Bool：
     /// Bool 从 false 翻到 true 之后，第二次按就没有「变化」可触发了。
     @State private var taps = 0
@@ -439,12 +475,17 @@ struct QuickControlButton: View {
     /// 一排看过去像贴上去的黑块；压淡一点才「坐」进画布里。激活是品牌绿。
     /// 深色模式下 `LeapStyle.ink` 已经是近白，0.85 仍远高于 HIG 的 3:1（非文本元素）。
     private var glyphColor: Color {
-        highlighted ? LeapStyle.accent : LeapStyle.ink.opacity(0.85)
+        if highlighted { return LeapStyle.accent }
+        // 展开态在深色天光上，由调用方传白；竖屏仍读墨色。
+        if let foregroundOverride { return foregroundOverride.opacity(0.92) }
+        return LeapStyle.ink.opacity(0.85)
     }
 
     /// 名称颜色。激活跟着变绿、字重加一档；常态次要灰。
     private var labelColor: Color {
-        highlighted ? LeapStyle.accent : LeapStyle.secondaryLabel
+        if highlighted { return LeapStyle.accent }
+        if let foregroundOverride { return foregroundOverride.opacity(0.68) }
+        return LeapStyle.secondaryLabel
     }
 
     /// 图标光学尺寸。24pt：3.43 的 25pt 配上 `medium` 字重在无底板形态下偏重，
@@ -464,27 +505,29 @@ struct QuickControlButton: View {
             // 间距 7pt：5pt 时图标和文字挤成一体，看着硬；留一点空气才「有呼吸」。
             VStack(spacing: 7) {
                 Image(systemName: systemImage)
-                    .font(.system(size: Self.glyphSize, weight: .regular))
+                    .font(.system(size: iconOnly ? 22 : Self.glyphSize, weight: .regular))
                     // 单色渲染：`hierarchical` 会给实心符号叠好几层灰阶，一排
                     // 混在一起显得脏；特斯拉那排也是单色。
                     .symbolRenderingMode(.monochrome)
                     .foregroundStyle(glyphColor)
                     .symbolEffect(.bounce, value: taps)
                     .contentTransition(.symbolEffect(.replace))
-                    .frame(height: 28)
+                    .frame(height: iconOnly ? 26 : 28)
 
-                Text(title)
-                    .font(.system(size: 11, weight: highlighted ? .medium : .regular))
-                    .tracking(0.2)
-                    .foregroundStyle(labelColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                if !iconOnly {
+                    Text(title)
+                        .font(.system(size: 11, weight: highlighted ? .medium : .regular))
+                        .tracking(0.2)
+                        .foregroundStyle(labelColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
             }
             // 状态色平滑过渡。3.43 缺这条：车况一翻，绿色是瞬变的，像开关硬切；
             // 0.24s 的渐入和这排的按压动画同一档手感。
             .animation(.smooth(duration: 0.24), value: highlighted)
             .frame(maxWidth: .infinity)
-            .frame(height: 62)
+            .frame(height: iconOnly ? 46 : 62)
             .contentShape(.rect)
         }
         .disabled(disabled)
@@ -514,5 +557,32 @@ private struct QuickControlPressStyle: ButtonStyle {
             // 幅度收小、回弹拉长一点，是「按进去了」而不是「弹了一下」。
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.spring(response: 0.34, dampingFraction: 0.82), value: configuration.isPressed)
+    }
+}
+
+// MARK: - 纯图标形态（展开态）
+
+/// 只画图标、不画文字。
+///
+/// 展开态的屏幕够宽，车下面那排用纯图标（小米汽车 / 特斯拉都是这个做法）：
+/// 图标本身就是通行符号，文字省下来给车。竖屏仍走带文字的形态。
+private struct QuickControlIconOnlyKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+/// 前景色覆盖。展开态背景是深色天光，墨色在那上面看不见。
+private struct QuickControlForegroundKey: EnvironmentKey {
+    static let defaultValue: Color? = nil
+}
+
+extension EnvironmentValues {
+    var quickControlIconOnly: Bool {
+        get { self[QuickControlIconOnlyKey.self] }
+        set { self[QuickControlIconOnlyKey.self] = newValue }
+    }
+
+    var quickControlForeground: Color? {
+        get { self[QuickControlForegroundKey.self] }
+        set { self[QuickControlForegroundKey.self] = newValue }
     }
 }
