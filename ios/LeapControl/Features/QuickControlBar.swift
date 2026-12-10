@@ -113,6 +113,15 @@ struct QuickControlBar: View {
     /// 那里的定位是「车下面一排快捷操作」，不是完整控制面板，更多的操作去功能页。
     /// **不写 `expanded`**：这是布局约束，不是用户的偏好，不能污染竖屏的记忆值。
     var alwaysCollapsed: Bool = false
+    /// 全部行常显、**不给收起入口**。
+    ///
+    /// 主屏那两排是「一眼看全」的操作面板：解锁 / 上锁 / 尾门 / 空调 /
+    /// 鸣笛 / 哨兵 / 遮阳帘 / 天窗，藏在「更多控制」后面等于每次多一次点击。
+    /// 和 `alwaysCollapsed` 互斥，两者都传时以常显为准（布局约束 > 偏好）。
+    var alwaysExpanded: Bool = false
+    /// 最多渲染几排。竖屏给 2：再往下第三排会把车和「更多控制」顶出首屏，
+    /// 多出来的项走 `moreControlsButton` 那张弹层。
+    var limitRows: Int? = nil
     /// 纯图标形态下，每颗图标外面套一圈深色圆底。
     ///
     /// 小米汽车 Duo 版车下那排是「实心圆 + 白图标」，不是裸图标——裸图标在
@@ -137,10 +146,14 @@ struct QuickControlBar: View {
         chrome: Bool = true,
         foreground: Color? = nil,
         alwaysCollapsed: Bool = false,
+        alwaysExpanded: Bool = false,
+        limitRows: Int? = nil,
         circleChrome: Bool = false
     ) {
         self.circleChrome = circleChrome
         self.alwaysCollapsed = alwaysCollapsed
+        self.alwaysExpanded = alwaysExpanded
+        self.limitRows = limitRows
         self.collapseWhileCharging = collapseWhileCharging
         self.columns = columns
         self.iconOnly = iconOnly
@@ -205,14 +218,15 @@ struct QuickControlBar: View {
     }
 
     var body: some View {
-        let visible = controls.filter(isSupported)
+        let supported = controls.filter(isSupported)
+        let visible = limitRows.map { Array(supported.prefix(capacity * $0)) } ?? supported
         let overflow = visible.count > capacity
         let firstRow = overflow ? Array(visible.prefix(capacity)) : visible
         let rest = overflow ? Array(visible.dropFirst(capacity)) : []
         let extraRows = stride(from: 0, to: rest.count, by: capacity).map {
             Array(rest[$0..<min($0 + capacity, rest.count)])
         }
-        let showExtraRows = overflow && expanded && !alwaysCollapsed
+        let showExtraRows = overflow && (alwaysExpanded || (expanded && !alwaysCollapsed))
         let rowCount = 1 + (showExtraRows ? extraRows.count : 0)
 
         // 3.42 外层是特斯拉那条横向长条玻璃卡：全宽、大圆角，里面一排
@@ -234,7 +248,7 @@ struct QuickControlBar: View {
 
                 // chevron 不再挤在格子行尾：那里本来就只有 24pt，塞进去既不对称、
                 // 也让人以为它是第五个控制项。改成一条居中的小胶囊，写清「更多控制」。
-                if overflow, !alwaysCollapsed { expandToggle }
+                if overflow, !alwaysCollapsed, !alwaysExpanded { expandToggle }
             }
         }
         .environment(\.quickControlIconOnly, iconOnly)
@@ -248,13 +262,13 @@ struct QuickControlBar: View {
         // 只在「充电状态翻转」那一下动，用户充电中手动展开、或者平时手动收起，
         // 都不会被反复压回去。
         .onChange(of: collapseWhileCharging) { _, charging in
-            guard !alwaysCollapsed else { return }
+            guard !alwaysCollapsed, !alwaysExpanded else { return }
             withAnimation(.smooth(duration: 0.28)) { expanded = !charging }
         }
         // 冷启动就在充电：上面那个 onChange 等不到，这里补收一次。
         // 只做第一次，之后切 Tab 回来不再干预用户的手动展开。
         .onAppear {
-            guard !alwaysCollapsed, !didSyncInitialCharging else { return }
+            guard !alwaysCollapsed, !alwaysExpanded, !didSyncInitialCharging else { return }
             didSyncInitialCharging = true
             if collapseWhileCharging, expanded {
                 withAnimation(.smooth(duration: 0.28)) { expanded = false }

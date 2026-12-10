@@ -117,6 +117,8 @@ struct HomeView: View {
         iconOnly: Bool = false,
         foreground: Color? = nil,
         alwaysCollapsed: Bool = false,
+        alwaysExpanded: Bool = false,
+        maxRows: Int? = nil,
         circleChrome: Bool = false
     ) -> some View {
         QuickControlBar(
@@ -132,6 +134,8 @@ struct HomeView: View {
             foreground: foreground,
             // 展开态只有一排：舞台高度本来就紧，第二排 + 「收起」会被屏幕切掉一半。
             alwaysCollapsed: alwaysCollapsed,
+            alwaysExpanded: alwaysExpanded,
+            limitRows: maxRows,
             circleChrome: circleChrome
         )
     }
@@ -757,7 +761,28 @@ struct HomeView: View {
         let base = containerWidth > 0 ? containerWidth : 390
         // 减页边距、再减侧栏让位：Duo 竖拿只剩 271，车按这个宽度算才不会顶出画面。
         let usable = max(220, base - 32 - phoneSidebarGutter)
-        return min(210, max(120, usable / Self.heroImageAspect * 1.22))
+        let widthDriven = min(210, max(120, usable / Self.heroImageAspect * 1.22))
+        guard containerHeight > 0 else { return widthDriven }
+
+        // **3.63：车高让位给两排圆钮。** 主屏现在把解锁/上锁那两排全摆出来，
+        // 比原来多占 60pt；再按宽度算车，第二排和「更多控制」就被顶到首屏外面去了。
+        // 先扣掉表头、读数卡、功能条、两排圆钮和「更多控制」，剩下的高度才给车。
+        // 清单本来就在下面滚，不参与这份预算。
+        let fixed: CGFloat = 52 + 12 + phoneMetricCardHeight + 12 + 52 + 12
+        let controls: CGFloat = 52 * 2 + 8 + (supportedControlCount > 8 ? 8 + 32 : 0)
+        let room = containerHeight - fixed - controls - 16
+        return min(widthDriven, max(96, room / 1.95))
+    }
+
+    /// 这台车支持几项快捷控制。9 项（锁 / 解锁 / 尾门 / 空调 / 鸣笛 / 哨兵 /
+    /// 遮阳帘 / 天窗 / 前备箱全支持）时两排只放得下 8 个，第 9 个得留个入口；
+    /// 8 项以内两排正好摆完，「更多控制」那颗胶囊就不必再占一行。
+    private var supportedControlCount: Int {
+        5
+            + (store.sentinelSupported ? 1 : 0)
+            + (store.sunshadeSupported ? 1 : 0)
+            + (store.sunroofSupported ? 1 : 0)
+            + (store.frunkSupported ? 1 : 0)
     }
 
     private var phoneContent: some View {
@@ -829,13 +854,19 @@ struct HomeView: View {
                 columns: 4,
                 iconOnly: true,
                 foreground: .white,
-                alwaysCollapsed: true,
+                // 主屏把两排全摆出来：这两排是第一眼就要点的东西，
+                // 收在「更多控制」后面等于每次多点一下。第 9 项起才进弹层。
+                alwaysExpanded: true,
+                maxRows: 2,
                 circleChrome: true
             )
-            .padding(.top, 2)
+            .padding(.top, 0)
 
-            moreControlsButton
-                .padding(.top, 10)
+            // 两排摆完还有第 9 项（前备箱 / 天窗之类的长尾）时才给这颗胶囊。
+            if supportedControlCount > 8 {
+                moreControlsButton
+                    .padding(.top, 8)
+            }
         }
         .padding(.top, 2)
     }

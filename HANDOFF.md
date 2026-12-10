@@ -1,6 +1,6 @@
 # 交接说明（HANDOFF）
 
-> 最后更新：2026-12-10 12:34，版本 **3.62**（车头不再被 mask 切 + 全站触觉反馈）。**已出 `iphoneos27.2` 包**（run `48472324388`）。3.61 按竖屏实拍修遮挡（run `48470486335`）。给「换一台电脑继续」或「隔几天回来」的自己看。
+> 最后更新：2026-12-10 12:44，版本 **3.63**（车头不再被 mask 切 + 全站触觉反馈）。**已出 `iphoneos27.2` 包**（run `48472324388`）。3.61 按竖屏实拍修遮挡（run `48470486335`）。**3.63 主屏两排控制常显，待出包**。给「换一台电脑继续」或「隔几天回来」的自己看。
 > 代码、文档、产物全在 GitHub，**不依赖任何一台本地机器**；本地只有对话记录。
 
 ## 一、现在到哪了
@@ -8,7 +8,7 @@
 | 项 | 值 |
 | --- | --- |
 | 应用名 | Leap跑（`CFBundleDisplayName`，App 与小组件同名） |
-| 当前版本 | `MARKETING_VERSION = 3.62`（见 `ios/project.yml`） |
+| 当前版本 | `MARKETING_VERSION = 3.63`（见 `ios/project.yml`） |
 | 最新产物 | **3.62**：`DTSDKName = iphoneos27.2`（run `48472324388`，第 1 批 3 分钟命中），3.12 MB，未签名，SHA-256 `7934f38c…a260d56` |
 | 仓库 | https://github.com/MGohWu/yipao （public，GPL-3.0，三端源码） |
 | Bundle ID | `app.silver9175.tomato8924` / `.widget` / `.tests` |
@@ -262,6 +262,7 @@ tools/                   构建 / 推送辅助脚本（见下）
 | 3.60 | **主屏与展开态统一成一套 UI**（用户：「那把主屏的 UI 和风格也改成展开后那种显示方式吧」「主屏和展开后的风格 UI 都要一致」）：竖屏不再另起一套，改成同一套组件的单列堆叠——表头（车名 + 车况图标 + 续航大数字 / 电量细条 / 电池）、两张 1.51:1 读数卡（插枪换充电卡）、充电\|空调功能条、3D 车 + 4 颗圆钮 + 「更多控制」、六行入口清单；背景两形态共用 `StageBackground`（原 `WideStageBackground` 改名，竖屏也从白底改黄昏）；`stageTopBar` / `rangeBlock` / `assistCard` / `menuCard` / `menuRow` 全部参数化（`compact`），删掉 `dashboardHeader` / `statusGrid` / `statusCard` / `meterRow` / `rangeReadout` / `chargeCardBlock` / `compactHeader` 等 **581 行**旧竖屏代码；清单补「车门车窗」（展开态原先根本点不到），5 行→6 行、行高按六等分；「更多控制」弹层提到两形态共用；竖屏也默认 3D 可转（`threeDRadius: 11`）。**已出 27.2 包**（run `48469348732`，第 1 批 4 分钟命中） |
 | 3.61 | **照 3.60 竖屏实拍修遮挡**：① Duo 内屏竖拿（约 375×500pt）宽度仍算 regular，iOS 26 的 `TabView` 把 tab bar 换成**右缘玻璃胶囊**，车右侧和最右那颗空调圆钮被压在底下——新增 `phoneSidebarGutter`（regular 时 72），竖屏内容整体让位；② 系统状态栏也在右上角，「390 km」跟 12:12 / 环形电量叠在一起——表头 `trailing` 让 78，续航条 76→70、藏掉电池图形；③ 车头被画布左缘切（画布硬放大 1.22 + `threeDRadius: 11` 太近）：改 12，`phoneHeroSize` / `phoneMetricCardHeight` 改按「扣掉侧栏让位」的可用宽算；④ 底部留 8pt 缝，别让「更多控制」压在悬浮 tab bar 下。**已出 27.2 包**（run `48470486335`，第 1 批 4 分钟命中） |
 | 3.62 | **车头被切 + 触觉反馈**：① 3.61 的车头切不是模型出界，是 `.scaleEffect(1.22)` 放大后超出画布，被 `heroFeather` 的 mask 按 bounds 裁掉——竖屏画布只有 271pt（让掉 72 给侧栏），1.22 两侧各溢 30，而 mask 只认视图 bounds。新增 `VehicleHero.threeDScale`（展开态 1.22 保留，竖屏传 1.0），`threeDRadius` 12→13，2D 兜底 `carBoost` 1.10→1；② 触觉反馈铺开：清单六行 / 充电｜空调功能条 / 充电卡 / 「更多控制」/ 弹层关闭都加 `ControlHaptic.light()`；3D 车拖动加一个只观察不消费的 `UIPanGestureRecognizer`（`cancelsTouchesInView = false` + 允许同时识别），每滑 46pt 震一下；2D 转台每 7° 震一下。**已出 27.2 包**（run `48472324388`，第 1 批 3 分钟命中） |
+| 3.63 | **主屏两排控制常显**（用户：「解锁上锁那两排想显示完全，直接不用拖动，往上调整位置」）：`QuickControlBar` 新增 `alwaysExpanded`（常显、不给收起入口）和 `limitRows`（竖屏只渲染两排，第 9 项起进「更多控制」弹层）；竖屏改 `alwaysExpanded: true` + `maxRows: 2`，`phoneHeroSize` 改成**按高度驱动**——先扣掉表头 52 / 读数卡 / 功能条 / 两排圆钮（52×2+8）/ 更多控制，剩下的才给车（画布 `size × 1.95`），车高随窗口自适应；控制区 `padding.top` 2→0、更多控制 10→8 整体上提；8 项以内不再显示「更多控制」胶囊 |
 ## 七、已知问题（重要，别重复踩）
 
 ### 1. 国区拿不到官方逐趟行程 / 充电明细
