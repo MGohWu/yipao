@@ -1,6 +1,6 @@
 # 交接说明（HANDOFF）
 
-> 最后更新：2026-12-10 10:05，版本 **3.58**（车模改成**旋转**而不是平移拖动；删掉与系统侧栏重复的自绘导轨；**已出 `iphoneos27.2` 包**，run `48452497711`）。给「换一台电脑继续」或「隔几天回来」的自己看。
+> 最后更新：2026-12-10 10:20，版本 **3.59**（按实机录屏修：车头转到侧面被画布硬切、3D 车无接地影、背光面过暗；**待出包**）。3.58 已出 `iphoneos27.2` 包（run `48452497711`）。给「换一台电脑继续」或「隔几天回来」的自己看。
 > 代码、文档、产物全在 GitHub，**不依赖任何一台本地机器**；本地只有对话记录。
 
 ## 一、现在到哪了
@@ -8,8 +8,8 @@
 | 项 | 值 |
 | --- | --- |
 | 应用名 | Leap跑（`CFBundleDisplayName`，App 与小组件同名） |
-| 当前版本 | `MARKETING_VERSION = 3.58`（见 `ios/project.yml`） |
-| 最新产物 | **3.58**：`DTSDKName = iphoneos27.2`（run `48452497711`，第 1 批 5 分钟命中），3.17 MB，未签名，SHA-256 `9eff425b…17db2073` |
+| 当前版本 | `MARKETING_VERSION = 3.59`（见 `ios/project.yml`） |
+| 最新产物 | **3.59 待出包**。上一版 3.58：`iphoneos27.2`（run `48452497711`），3.17 MB，SHA-256 `9eff425b…17db2073` |
 | 仓库 | https://github.com/MGohWu/yipao （public，GPL-3.0，三端源码） |
 | Bundle ID | `app.silver9175.tomato8924` / `.widget` / `.tests` |
 | App Group | `group.ab6938971b3fa793.1`（**运行时解析**，见第五节第 1 条） |
@@ -257,7 +257,8 @@ tools/                   构建 / 推送辅助脚本（见下）
 | 3.55 | **左栏照视频重排**：两块**正方形**读数卡（大数字+单位、右上圆形图标、底部信息带「续航 313 km」「设定 22°C」，替掉原来的比例条）；充电/空调胶囊图标套圆底；清单行高按窗口高度自适应（`wideMenuRowHeight`，44~58），图标改描边圆环，行 46→44~58。竖屏不动。**已出 27.2 包**（run `48427201599`，第 5 批命中） |
 | 3.56 | **实机问题修复**（用户给了 Duo 展开 + 竖屏实拍）：① 车图画布 `canvasRatio` 1.05→**1.22**，`heroFeather` 不再啃轮胎下沿（实机轮子像被切一半）；② **删掉 `ChargingCable` 整段**——它按「铺满画布×0.76」算落点，展开态缩放下整条飘到车身中段，实机是一道括号形淡灰线，插枪态改由「后 45° 车图 + 充电卡」表达；③ 删掉自定义 `wideRail`——iOS 18 `TabView` 在 regular 尺寸类下本就有竖导航，实机是两条叠在一起；改为 `wideTrailingGutter = 72` 纯让位；④ `QuickControlBar` 新增 `alwaysCollapsed`，展开态只留一排四个、无「更多控制」、不写竖屏记忆值；⑤ 插枪时整行读数卡换成同高**深色紧凑充电卡**（`wideChargingCard`，充电中/完成 + 百分比 + 目标 + 进度条），替掉 200pt 高的白卡 `ChargingCard`；⑥ 左栏套 `ScrollView`（`basedOnSize`）兜底，矮窗口不再把「里程统计」从中间切断。竖屏不动。**已出 27.2 包**（run `48441344289`，第 1 批命中） |
 | 3.57 | **展开态照小米汽车 2.11 的 Duo 版整块重排**（用户给了小红书图集，要求「一模一样的布局和 UI」）：左栏 30%→**41%**；读数卡改 **1.51:1**（参考图 213×141），底部信息带从内嵌胶囊改成**横贯整卡的分隔线**；充电/空调合成**一张卡 + 中缝**；清单行首改**圆角方框描边**、行高上限 62；顶栏改成「车名 + 车况小图标 | 续航大数字 + 电量细条 + 电池图形」；车下四颗**真圆钮**（`QuickControlBar.circleChrome`），下面一颗「更多控制」胶囊 → 弹层；**恢复右侧浮动导轨**（3.56 误删）；背景加重（深夜蓝→紫→暖橙地平线 + 27 颗星）；`VehicleHero.draggable` 车模可拖（**3.58 推翻**：要旋转不是平移）。坑：`socFraction` 与竖屏同名，改名 `wideSocFraction` |
-| 3.58 | **车模改成「转」+ 右缘去重**（用户实拍：右缘两条导轨并排、车只能平移不能转）：① 删 `draggable` / `heroDrag` / `dragOffset`；② `VehicleHero.prefers3D`——展开态默认 3D，手指拖由渲染器 OrbitControls 转，能看车头/车侧/车尾；③ C10 / S01 这类**官方只发分层贴图**（`modelType != 3`）没有 3D 包，补 `spinnable`：2D 图绕竖直轴 `rotation3DEffect` ±26° + 水平位移 + 极轻明暗，`spinEnabled` 按「有没有 3D 资源」判，有真 3D 不接；④ 删自绘 `wideRail`——iOS 26 的 `TabView` 在 regular 宽度下自己浮一条玻璃胶囊，3.57 又画一条才成双，`wideTrailingGutter = 72` 只让位、HStack 用 `Color.clear` 占住；⑤ 舞台 `canvasRatio` 1.18→**1.42**、3D 画布 `size*1.95` 放大 `1.34`、2D `carBoost` 1.10 |
+| 3.58 | **车模改成「转」+ 右缘去重**（用户实拍：右缘两条导轨并排、车只能平移不能转）：① 删 `draggable` / `heroDrag` / `dragOffset`；② `VehicleHero.prefers3D`——展开态默认 3D，手指拖由渲染器 OrbitControls 转，能看车头/车侧/车尾；③ **实测这台 C10 有 3D 包**（录屏里车能 360° 转），`spinnable` 只是 3D 起不来时的兜底：2D 图绕竖直轴 `rotation3DEffect` ±26° + 水平位移 + 极轻明暗，`spinEnabled` 按「有没有 3D 资源」判，有真 3D 不接；④ 删自绘 `wideRail`——iOS 26 的 `TabView` 在 regular 宽度下自己浮一条玻璃胶囊，3.57 又画一条才成双，`wideTrailingGutter = 72` 只让位、HStack 用 `Color.clear` 占住；⑤ 舞台 `canvasRatio` 1.18→**1.42**、3D 画布 `size*1.95` 放大 `1.34`、2D `carBoost` 1.10 |
+| 3.59 | **照实机录屏修 3D 车**（用户给了 9.5s 手指转车的录屏）：① 车头转到侧后被**一道竖直切线硬切**——`radius: 11` 是竖屏那档，展开态画布只有 250pt 宽，车转 90° 时车身长度投影超出画布被 WebView 裁掉；`CarModelParam.serverJSON` 加 `radius` 参数、`CarModel3DView.cameraRadius` 透传，展开态用 **13**，`scaleEffect` 1.34→**1.22**；② 3D 车**没有接地影**、像飘在地平线上：`heroGlow` 加 `prefers3D` 分支（0.78 宽 / 4.5% 高 / 34% 黑 / y=0.90）；③ 背光面黑成一团：3D 层 `.brightness(0.035)`（加性，透明区不受影响）；④ 画布 `canvasRatio` 1.42→1.36 |
 ## 七、已知问题（重要，别重复踩）
 
 ### 1. 国区拿不到官方逐趟行程 / 充电明细

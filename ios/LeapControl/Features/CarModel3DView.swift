@@ -18,6 +18,10 @@ struct CarModel3DView: UIViewRepresentable {
     var assetAlias: String?
     /// 当前车况。变了就往渲染器推一次。
     var state: VehicleState?
+    /// 相机距离（`newInit` 的 `radius`）。默认 11 是竖屏首页那档；
+    /// 展开态的画布更窄，车转 90° 时车身投影会超出画布被 WebView 裁掉，
+    /// 调用方传更大的值把车在画布里缩一圈。
+    var cameraRadius: Double = 11
     /// 要把相机转过去看的那扇门/窗（`LeftFront_Door` 这类渲染器自己的部件名）。
     /// nil = 不转。只在值**变化**时转一次，用户手动拖过的角度不会被反复冲掉。
     var focusPart: String?
@@ -34,6 +38,8 @@ struct CarModel3DView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> WKWebView {
+        // `didFinish` 生成启动脚本时要读它，不能等 `updateUIView`。
+        context.coordinator.cameraRadius = cameraRadius
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(CarModelSchemeHandler(root: root), forURLScheme: Self.scheme)
         // 渲染器的回调只走 window.prompt，而 WKWebView 的 prompt 面板回调并不总能送达
@@ -71,6 +77,7 @@ struct CarModel3DView: UIViewRepresentable {
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.param = param
         context.coordinator.assetAlias = assetAlias
+        context.coordinator.cameraRadius = cameraRadius
         context.coordinator.push(state: state)
         context.coordinator.focus(on: focusPart)
     }
@@ -147,6 +154,8 @@ struct CarModel3DView: UIViewRepresentable {
         weak var webView: WKWebView?
         var param: CarModelParam?
         var assetAlias: String?
+        /// 相机距离。展开态比竖屏远两档，见 `CarModel3DView.cameraRadius`。
+        var cameraRadius: Double = 11
         private let onReady: () -> Void
         private let onFailure: (() -> Void)?
         private let onSnapshot: ((UIImage) -> Void)?
@@ -199,7 +208,7 @@ struct CarModel3DView: UIViewRepresentable {
                       width: window.innerWidth, height: window.innerHeight, energy: 0, inland: 0
                     });
                     try {
-                      window.newInit('\(param.serverJSON(alias: assetAlias))', app);
+                      window.newInit('\(param.serverJSON(alias: assetAlias, radius: cameraRadius))', app);
                     } catch (e) {
                       window.prompt('onInitThrow', String(e && (e.message || e)));
                     }

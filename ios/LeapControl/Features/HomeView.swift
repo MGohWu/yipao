@@ -658,9 +658,10 @@ struct HomeView: View {
             VehicleHero(
                 size: carHeight,
                 badges: EmptyView(),
-                canvasRatio: 1.42,
+                canvasRatio: 1.36,
                 carBoost: 1.10,
                 prefers3D: true,
+                threeDRadius: 13,
                 spinnable: true
             )
 
@@ -1865,6 +1866,11 @@ private struct VehicleHero<Badge: View>: View {
     /// 3D 资源没下全（`store.carModelRoot == nil`）或 WebGL 起不来时自动退回 2D。
     var prefers3D = false
 
+    /// 3D 相机距离。竖屏 11（渲染器默认 20 太远、车显得小），展开态传 13。
+    /// 展开态的画布只有 250pt 宽，车转 90° 时车身长度的投影会超出画布，
+    /// WebView 直接把车头切掉——录屏里那道竖直切线就是它。
+    var threeDRadius: Double = 11
+
     /// 没有 3D 模型时，2D 车图也接一个「转台」手势（只展开态）。
     ///
     /// C10、S01 这些车型在 `carpicture/3d/key` 里 `modelType != 3`，官方只给分层贴图，
@@ -1935,6 +1941,7 @@ private struct VehicleHero<Badge: View>: View {
                 if let root = store.carModelRoot, let param = store.carModel?.modelParam, !is3DFailed {
                     CarModel3DView(
                         root: root, param: param, assetAlias: store.carAssetAlias, state: store.state,
+                        cameraRadius: threeDRadius,
                         focusPart: openFocusPart,
                         onReady: { withAnimation(.easeOut(duration: 0.35)) { is3DReady = true } },
                         onFailure: { is3DFailed = true; is3DReady = false },
@@ -1954,8 +1961,11 @@ private struct VehicleHero<Badge: View>: View {
                     // H5 是按「整页取景」渲的，车四周留了一圈空白——画布本身不能缩小
                     // （WebGL 会按新尺寸重排，车反而更小），所以把画布整体放大一点，
                     // 多出来的部分被卡片裁掉。1.16 是量出来的：再大车头会顶到卡片上沿。
-                    .scaleEffect(prefers3D ? 1.34 : 1.16)
+                    .scaleEffect(prefers3D ? 1.22 : 1.16)
                     .opacity(shows3D && is3DReady ? 1 : 0)
+                    // 官方渲染器按「深色爱车页」调的光，转到背光面就黑成一团轮廓。
+                    // 这里不做材质替换（会破坏车漆），只整体抬 9/255，把暗部细节找回来。
+                    .brightness(prefers3D ? 0.035 : 0)
                     // 2D 形态下这层在底下藏着但还活着：不关手势的话，
                     // 手指划过 2D 车图会转那台看不见的 3D，等真切过去时角度已经飞了。
                     .allowsHitTesting(shows3D)
@@ -2118,15 +2128,18 @@ private struct VehicleHero<Badge: View>: View {
             let width = proxy.size.width
             let height = proxy.size.height
             Ellipse()
-                .fill(Color.black.opacity(colorScheme == .dark ? 0.26 : 0.07))
-                // 0.95 倍画布宽、不到 2% 的高度：扁到看不出是椭圆，只剩一道雾。
-                // 宽度跟着画布（≈ 车图宽）走，不再按车身包围盒缩——缩了会变成车底
-                // 中间一小块，反而像没擦干净的污点。
-                .frame(width: width * 0.95, height: max(6, height * 0.018))
-                .blur(radius: max(14, height * 0.05))
+                // 2D 车图自带轮下阴影，这里只要一道极淡的雾；
+                // 3D 车（`prefers3D`）**完全没有接地影**，车像飘在地平线上，
+                // 所以那档给得更实、更宽、位置更低，压在车轮与地面的接触处。
+                .fill(Color.black.opacity(prefers3D ? 0.34 : (colorScheme == .dark ? 0.26 : 0.07)))
+                .frame(
+                    width: width * (prefers3D ? 0.78 : 0.95),
+                    height: max(6, height * (prefers3D ? 0.045 : 0.018))
+                )
+                .blur(radius: max(14, height * (prefers3D ? 0.035 : 0.05)))
                 // 接地线在画布 86% 左右（车轮底），光带压在这条线上。
-                // 竖屏（图占画布 86%）与展开态（图占 60%）都够近，差几 pt 在模糊里看不出来。
-                .position(x: width / 2, y: height * 0.86)
+                // 3D 常显时画布更高（`size * 1.95`），车底落到约 0.90。
+                .position(x: width / 2, y: height * (prefers3D ? 0.90 : 0.86))
         }
         // 影子原地等车：入场前先淡淡地在，车驶入刹停时它跟着 spring 加深到正常值
         // ——「停进车位」的感觉主要靠这一下。

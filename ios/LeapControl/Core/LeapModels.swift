@@ -1917,7 +1917,7 @@ struct CarModelParam: Sendable, Equatable {
     /// 渲染器 `confirmVehicleLoad` 先按 carType 拼资源目录，404 了才拿 alias 再试一次——
     /// 这个兜底就是给代号和目录名对不上的车型准备的：B05 的目录叫 `Lafa5_2026`。
     /// 反推不出来就不传，让渲染器用包自带的缺省值，总比填一个必然 404 的 carType 强。
-    func serverJSON(alias: String?) -> String {
+    func serverJSON(alias: String?, radius: Double = 11) -> String {
         var fields: [String] = [
             "\"carType\":\"\(carType)\"",
             "\"year\":\(year)",
@@ -1925,8 +1925,11 @@ struct CarModelParam: Sendable, Equatable {
             "\"colorCode\":\(colorCode)",
             "\"rudder\":\(rudder)",
             // 相机距离。渲染器默认 20 是给全屏爱车页的，车在首页这块小画布里会显得很小；
-            // 首页使用 11，配合渲染器参数透传适配保持车身大小。
-            "\"radius\":11",
+            // 竖屏用 11，配合渲染器参数透传适配保持车身大小。
+            // **展开态用 13。** 那里的画布只有 250pt 宽，而车转 90° 时车身长度的投影
+            // 会超过画布宽度——WebView 会直接把车头切掉（实机录屏里就是一条竖直切线）。
+            // 距离拉远两档，车在画布内缩一圈，转到任何角度都留得住。
+            "\"radius\":\(radius)",
             // 垂直偏移。车默认落在画布正中偏下，正好撞上下面那排状态徽章；
             // 往上提一点，徽章那一行就空出来了。
             "\"offset\":0.3"
