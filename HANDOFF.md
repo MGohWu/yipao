@@ -1,6 +1,6 @@
 # 交接说明（HANDOFF）
 
-> 最后更新：2026-12-10 10:20，版本 **3.59**（按实机录屏修：车头被画布硬切、3D 车无接地影、背光面过暗；**已出 `iphoneos27.2` 包**，run `48454757656`）。给「换一台电脑继续」或「隔几天回来」的自己看。
+> 最后更新：2026-12-10 11:55，版本 **3.60**（主屏改成和展开态同一套 UI：同一块表头、读数卡、功能条、圆钮、清单；**待出包**）。3.59 已出 `iphoneos27.2` 包（run `48454757656`）。给「换一台电脑继续」或「隔几天回来」的自己看。
 > 代码、文档、产物全在 GitHub，**不依赖任何一台本地机器**；本地只有对话记录。
 
 ## 一、现在到哪了
@@ -8,8 +8,8 @@
 | 项 | 值 |
 | --- | --- |
 | 应用名 | Leap跑（`CFBundleDisplayName`，App 与小组件同名） |
-| 当前版本 | `MARKETING_VERSION = 3.59`（见 `ios/project.yml`） |
-| 最新产物 | **3.59**：`DTSDKName = iphoneos27.2`（run `48454757656`，第 1 批 4 分钟命中），3.17 MB，未签名，SHA-256 `50def9c2…ecd90fb` |
+| 当前版本 | `MARKETING_VERSION = 3.60`（见 `ios/project.yml`） |
+| 最新产物 | **3.59**：`DTSDKName = iphoneos27.2`（run `48454757656`，第 1 批 4 分钟命中），3.17 MB，未签名，SHA-256 `50def9c2…ecd90fb`。**3.60 待出包** |
 | 仓库 | https://github.com/MGohWu/yipao （public，GPL-3.0，三端源码） |
 | Bundle ID | `app.silver9175.tomato8924` / `.widget` / `.tests` |
 | App Group | `group.ab6938971b3fa793.1`（**运行时解析**，见第五节第 1 条） |
@@ -259,6 +259,7 @@ tools/                   构建 / 推送辅助脚本（见下）
 | 3.57 | **展开态照小米汽车 2.11 的 Duo 版整块重排**（用户给了小红书图集，要求「一模一样的布局和 UI」）：左栏 30%→**41%**；读数卡改 **1.51:1**（参考图 213×141），底部信息带从内嵌胶囊改成**横贯整卡的分隔线**；充电/空调合成**一张卡 + 中缝**；清单行首改**圆角方框描边**、行高上限 62；顶栏改成「车名 + 车况小图标 | 续航大数字 + 电量细条 + 电池图形」；车下四颗**真圆钮**（`QuickControlBar.circleChrome`），下面一颗「更多控制」胶囊 → 弹层；**恢复右侧浮动导轨**（3.56 误删）；背景加重（深夜蓝→紫→暖橙地平线 + 27 颗星）；`VehicleHero.draggable` 车模可拖（**3.58 推翻**：要旋转不是平移）。坑：`socFraction` 与竖屏同名，改名 `wideSocFraction` |
 | 3.58 | **车模改成「转」+ 右缘去重**（用户实拍：右缘两条导轨并排、车只能平移不能转）：① 删 `draggable` / `heroDrag` / `dragOffset`；② `VehicleHero.prefers3D`——展开态默认 3D，手指拖由渲染器 OrbitControls 转，能看车头/车侧/车尾；③ **实测这台 C10 有 3D 包**（录屏里车能 360° 转），`spinnable` 只是 3D 起不来时的兜底：2D 图绕竖直轴 `rotation3DEffect` ±26° + 水平位移 + 极轻明暗，`spinEnabled` 按「有没有 3D 资源」判，有真 3D 不接；④ 删自绘 `wideRail`——iOS 26 的 `TabView` 在 regular 宽度下自己浮一条玻璃胶囊，3.57 又画一条才成双，`wideTrailingGutter = 72` 只让位、HStack 用 `Color.clear` 占住；⑤ 舞台 `canvasRatio` 1.18→**1.42**、3D 画布 `size*1.95` 放大 `1.34`、2D `carBoost` 1.10 |
 | 3.59 | **照实机录屏修 3D 车**（用户给了 9.5s 手指转车的录屏）：① 车头转到侧后被**一道竖直切线硬切**——`radius: 11` 是竖屏那档，展开态画布只有 250pt 宽，车转 90° 时车身长度投影超出画布被 WebView 裁掉；`CarModelParam.serverJSON` 加 `radius` 参数、`CarModel3DView.cameraRadius` 透传，展开态用 **13**，`scaleEffect` 1.34→**1.22**；② 3D 车**没有接地影**、像飘在地平线上：`heroGlow` 加 `prefers3D` 分支（0.78 宽 / 4.5% 高 / 34% 黑 / y=0.90）；③ 背光面黑成一团：3D 层 `.brightness(0.035)`（加性，透明区不受影响）；④ 画布 `canvasRatio` 1.42→1.36 |
+| 3.60 | **主屏与展开态统一成一套 UI**（用户：「那把主屏的 UI 和风格也改成展开后那种显示方式吧」「主屏和展开后的风格 UI 都要一致」）：竖屏不再另起一套，改成同一套组件的单列堆叠——表头（车名 + 车况图标 + 续航大数字 / 电量细条 / 电池）、两张 1.51:1 读数卡（插枪换充电卡）、充电\|空调功能条、3D 车 + 4 颗圆钮 + 「更多控制」、六行入口清单；背景两形态共用 `StageBackground`（原 `WideStageBackground` 改名，竖屏也从白底改黄昏）；`stageTopBar` / `rangeBlock` / `assistCard` / `menuCard` / `menuRow` 全部参数化（`compact`），删掉 `dashboardHeader` / `statusGrid` / `statusCard` / `meterRow` / `rangeReadout` / `chargeCardBlock` / `compactHeader` 等 **581 行**旧竖屏代码；清单补「车门车窗」（展开态原先根本点不到），5 行→6 行、行高按六等分；「更多控制」弹层提到两形态共用；竖屏也默认 3D 可转（`threeDRadius: 11`） |
 ## 七、已知问题（重要，别重复踩）
 
 ### 1. 国区拿不到官方逐趟行程 / 充电明细

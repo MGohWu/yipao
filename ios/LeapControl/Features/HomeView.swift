@@ -57,8 +57,6 @@ struct HomeView: View {
     private static let tileFooterHeight: CGFloat = 18
 
     @Environment(VehicleStore.self) private var store
-    /// 充电模块要显示「已充多少度、多久」，这两项只有 ChargeRecorder 有。
-    @StateObject private var chargeRecorder = ChargeRecorder.shared
     /// 首页那张「今日行程」卡片要今天的趟数和里程。
     @StateObject private var tripRecorder = TripRecorder.shared
     @State private var showWindows = false
@@ -112,33 +110,8 @@ struct HomeView: View {
 
     private var state: VehicleState? { store.state }
 
-    /// 展开态右侧竖栏的宽度。按窗口宽度取 34%，夹在 210~330 之间。
-    ///
-    /// 3.50 初版是 42%（250~360）：三列按钮是宽裕了，但左栏只剩不到 200pt，
-    /// 车图先撞宽度，车身因此只有屏宽的 1/3，看着像缩略图。
-    /// 收到 34% 后三列仍是 70pt/格（图标 24 + 文字 11pt 放得下），
-    /// 让出来的宽度全部给车——这是展开态「车要大」最直接的杠杆。
-    private var quickRailWidth: CGFloat {
-        let base = containerWidth > 0 ? containerWidth : 390
-        return min(330, max(210, base * 0.34))
-    }
-
-    /// 充电卡。手机上是三段式里的一段，展开态挪到右栏顶部——
-    /// 插着枪时「还要多久」比车况更该在视线里。
-    @ViewBuilder
-    private var chargeCardBlock: some View {
-        if showsChargeCard, let liveState = state {
-            ChargingCard(
-                state: liveState,
-                active: chargeRecorder.active,
-                finishedCharge: justFinishedCharge,
-                kwhPerPercent: chargeRecorder.kwhPerPercent
-            )
-            .transition(.opacity.combined(with: .move(edge: .top)))
-        }
-    }
-
-    /// 控制条。列数随形态走：手机 4 列，展开态 4 列纯图标（车下面那排）。
+    /// 控制条。两种形态都是 4 列纯图标 + 圆底（车下面那排），
+    /// 差别只在宽度——展开态按舞台宽度收窄，竖屏吃满。
     private func quickControls(
         columns: Int,
         iconOnly: Bool = false,
@@ -198,17 +171,19 @@ struct HomeView: View {
     /// 功能条（充电 | 空调）的高度。
     private var wideAssistHeight: CGFloat { 56 }
 
-    /// 清单行高。左栏高度减掉顶栏、两块卡、功能条之后五等分，夹在 44~62：
+    /// 清单行高。左栏高度减掉顶栏、两块卡、功能条之后六等分，夹在 44~62：
     /// 44 是还看得出「一行」的下限，62 再高就散架了。
     private var wideMenuRowHeight: CGFloat {
         let base = containerHeight > 0 ? containerHeight : 512
         let left = base - 40 - 52 - 12 - wideMetricCardHeight - 10 - wideAssistHeight - 10 - 8
-        return min(62, max(44, left / 5))
+        // 清单统一六行（位置 / 今日行程 / 里程 / 胎压 / 车门车窗 / 设置），
+        // 按六等分算，仍夹在 44~62——两种形态用同一张清单，行数也一样。
+        return min(62, max(44, left / 6))
     }
 
     private var wideContent: some View {
         VStack(spacing: 12) {
-            wideTopBar
+            stageTopBar(compact: false)
             HStack(alignment: .top, spacing: 16) {
                 wideSidePanel
                 wideStage
@@ -218,29 +193,32 @@ struct HomeView: View {
                     .frame(width: wideTrailingGutter)
             }
         }
-        .sheet(isPresented: $showAllControls) { wideControlSheet }
     }
 
     /// 顶部：左边车名 + 一排车况小图标，右边续航当主角（大数字 + 电量细条 + 电池）。
     ///
     /// 参考图里**电量不是数字、续航才是**：开车时想知道的是「还能跑多远」。
     /// 电量收进那枚电池图形里，只用来看个大概。
-    private var wideTopBar: some View {
-        HStack(alignment: .center, spacing: 14) {
+    ///
+    /// **两种形态共用这一条。** 竖屏（`compact`）只是把车名收到 19pt、
+    /// 续航条收到 76pt、数字降到 28——同一个表头，主屏和展开态一眼是同一页。
+    private func stageTopBar(compact: Bool) -> some View {
+        HStack(alignment: .center, spacing: compact ? 10 : 14) {
             Text(store.vehicleName)
-                .font(.system(size: 21, weight: .semibold))
+                .font(.system(size: compact ? 19 : 21, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .layoutPriority(1)
 
             wideStatusGlyphs
 
-            Spacer(minLength: 12)
+            Spacer(minLength: compact ? 6 : 12)
 
-            wideRangeBlock
+            rangeBlock(compact: compact)
                 // 让开系统状态栏（时间 / Wi-Fi / 电量）：横屏时它就挂在右上角，
-                // 续航块再往右就会钻到它底下。
-                .padding(.trailing, 78)
+                // 续航块再往右就会钻到它底下。竖屏状态栏在屏幕最顶上，不需要让。
+                .padding(.trailing, compact ? 0 : 78)
         }
         .frame(height: 52)
     }
@@ -267,12 +245,12 @@ struct HomeView: View {
     }
 
     /// 续航块：大数字 + 一条电量细条，右边一枚电池。
-    private var wideRangeBlock: some View {
-        HStack(alignment: .center, spacing: 12) {
+    private func rangeBlock(compact: Bool) -> some View {
+        HStack(alignment: .center, spacing: compact ? 9 : 12) {
             VStack(alignment: .trailing, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(rangeValueText)
-                        .font(.system(size: 32, weight: .semibold, design: .rounded))
+                        .font(.system(size: compact ? 28 : 32, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
                         .contentTransition(.numericText())
                     Text("km")
@@ -297,14 +275,14 @@ struct HomeView: View {
                             .frame(width: max(3, proxy.size.width * wideSocFraction))
                     }
                 }
-                .frame(width: 104, height: 3)
+                .frame(width: compact ? 76 : 104, height: 3)
             }
 
             wideBatteryGlyph
         }
     }
 
-    /// 电量比例 0~1（展开态的续航条 / 电池用；竖屏另有一套 `socFraction`）。
+    /// 电量比例 0~1（续航条和电池图形共用，两种形态同一份）。
     private var wideSocFraction: CGFloat {
         CGFloat(min(100, max(0, state?.soc ?? 0))) / 100
     }
@@ -331,12 +309,12 @@ struct HomeView: View {
     /// 左栏：两块读数卡、一条功能条（充电 | 空调）、一整张入口清单。
     ///
     /// 外面套 `ScrollView`：Duo 内屏高度只有 512pt，插枪时那块充电卡一撑，
-    /// 五行清单会溢出——宁可要一条能滑的栏，也不要一排被屏幕切掉一半的入口。
+    /// 六行清单会溢出——宁可要一条能滑的栏，也不要一排被屏幕切掉一半的入口。
     private var wideSidePanel: some View {
         ScrollView(.vertical) {
             VStack(spacing: 10) {
                 if showsChargeCard {
-                    wideChargingCard
+                    chargingMetricCard
                         .frame(height: wideMetricCardHeight)
                 } else {
                     HStack(spacing: 12) {
@@ -360,9 +338,9 @@ struct HomeView: View {
                     .frame(height: wideMetricCardHeight)
                 }
 
-                wideAssistCard
+                assistCard(height: wideAssistHeight)
 
-                wideMenuCard
+                menuCard(rowHeight: wideMenuRowHeight)
             }
             .padding(.bottom, 6)
         }
@@ -445,7 +423,7 @@ struct HomeView: View {
     ///
     /// 只回答三件事：充到哪了、枪还插着没有、点进去看细节。手机上那张
     /// `ChargingCard` 的解锁充电枪、功率曲线这些，点进充电页都能看到。
-    private var wideChargingCard: some View {
+    private var chargingMetricCard: some View {
         let soc = state?.soc ?? 0
         let target = min(100, max(1, state?.chargeLimit ?? 100))
         let finished = !isChargingNow
@@ -519,19 +497,19 @@ struct HomeView: View {
     ///
     /// 参考图里这两格是连着的（遥控泊车辅助 | 直线移车辅助），拆成两张小卡
     /// 会在左栏中间多出两条边、两个圆角，看着像两件不相干的东西。
-    private var wideAssistCard: some View {
+    private func assistCard(height: CGFloat) -> some View {
         HStack(spacing: 0) {
-            wideAssistItem(title: "充电", icon: "bolt.fill", tint: LeapStyle.accent) {
+            assistItem(title: "充电", icon: "bolt.fill", tint: LeapStyle.accent, height: height) {
                 path.append(HomeRoute.charge)
             }
             Rectangle()
                 .fill(.white.opacity(0.10))
-                .frame(width: 1, height: 24)
-            wideAssistItem(title: "空调", icon: "fan.fill", tint: nil) {
+                .frame(width: 1, height: height * 0.42)
+            assistItem(title: "空调", icon: "fan.fill", tint: nil, height: height) {
                 path.append(HomeRoute.climate)
             }
         }
-        .frame(height: wideAssistHeight)
+        .frame(height: height)
         .background(.white.opacity(0.10), in: .rect(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -539,10 +517,11 @@ struct HomeView: View {
         )
     }
 
-    private func wideAssistItem(
+    private func assistItem(
         title: String,
         icon: String,
         tint: Color?,
+        height: CGFloat,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -555,32 +534,52 @@ struct HomeView: View {
                     .foregroundStyle(.white.opacity(0.92))
             }
             .frame(maxWidth: .infinity)
-            .frame(height: wideAssistHeight)
+            .frame(height: height)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
     }
 
-    /// 左栏底部那列入口。展开态是「看」的界面，手指离得远，行高比竖屏大一档。
-    private var wideMenuCard: some View {
+    /// 入口清单。两种形态同一张：位置 / 今日行程 / 里程 / 胎压 / 车门车窗 / 设置。
+    ///
+    /// 「车门车窗」这一行是 3.60 才补的：展开态原先只有车下四颗圆钮和「更多控制」，
+    /// 车门车窗根本点不到；主屏又有一张专门的状态卡。统一成一张清单后，
+    /// 这行在两块屏上都能用，展开态缺的那扇门也补上了。
+    private func menuCard(rowHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
-            wideRow(icon: "location.fill", title: "车辆位置", detail: store.locationName) {
+            menuRow(icon: "location.fill", title: "车辆位置", detail: store.locationName, height: rowHeight) {
                 path.append(HomeRoute.location)
             }
             wideDivider
-            wideRow(icon: "road.lanes", title: "今日行程", detail: todayTripSummary) {
+            menuRow(icon: "road.lanes", title: "今日行程", detail: todayTripSummary, height: rowHeight) {
                 path.append(HomeRoute.tripHistory)
             }
             wideDivider
-            wideRow(icon: "chart.line.uptrend.xyaxis", title: "里程统计", detail: nil) {
+            menuRow(icon: "chart.line.uptrend.xyaxis", title: "里程统计", detail: nil, height: rowHeight) {
                 path.append(HomeRoute.trips)
             }
             wideDivider
-            wideRow(icon: "gauge.with.dots.needle.bottom.50percent", title: "胎压", detail: tireSummary) {
+            menuRow(
+                icon: "gauge.with.dots.needle.bottom.50percent",
+                title: "胎压",
+                detail: tireSummary,
+                height: rowHeight,
+                alert: state?.hasTireWarning == true
+            ) {
                 showTires = true
             }
             wideDivider
-            wideRow(icon: "gearshape.fill", title: "设置", detail: nil) {
+            menuRow(
+                icon: "car.top.door.front.left.and.front.right.open",
+                title: "车门车窗",
+                detail: doorWindowSummary,
+                height: rowHeight,
+                alert: state?.anyDoorOpen == true
+            ) {
+                showWindows = true
+            }
+            wideDivider
+            menuRow(icon: "gearshape.fill", title: "设置", detail: nil, height: rowHeight) {
                 path.append(HomeRoute.settings)
             }
         }
@@ -599,24 +598,26 @@ struct HomeView: View {
             .padding(.leading, 54)
     }
 
-    private func wideRow(
+    private func menuRow(
         icon: String,
         title: String,
         detail: String?,
+        height: CGFloat,
+        alert: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 // 参考图里行首是**圆角方框**描边，不是圆圈：方框更「列表」，
-                // 圆圈在五行里连起来像一排徽章。
+                // 圆圈在六行里连起来像一排徽章。
                 Image(systemName: icon)
                     .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(alert ? LeapStyle.caution : Color.white.opacity(0.85))
                     .frame(width: 30, height: 30)
                     .background(.white.opacity(0.05), in: .rect(cornerRadius: 9, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .stroke(.white.opacity(0.18), lineWidth: 1)
+                            .stroke(alert ? LeapStyle.caution.opacity(0.6) : Color.white.opacity(0.18), lineWidth: 1)
                     )
                 Text(title)
                     .font(.system(size: 14.5))
@@ -626,7 +627,7 @@ struct HomeView: View {
                 if let detail, !detail.isEmpty {
                     Text(detail)
                         .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(alert ? LeapStyle.caution.opacity(0.85) : Color.white.opacity(0.45))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -635,7 +636,7 @@ struct HomeView: View {
                     .foregroundStyle(.white.opacity(0.30))
             }
             .padding(.horizontal, 12)
-            .frame(height: wideMenuRowHeight)
+            .frame(height: height)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -675,20 +676,8 @@ struct HomeView: View {
             .frame(width: wideStageWidth * 0.74)
             .padding(.top, 4)
 
-            Button {
-                showAllControls = true
-            } label: {
-                Text("更多控制")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .padding(.horizontal, 20)
-                    .frame(height: 32)
-                    .background(.white.opacity(0.10), in: .capsule)
-                    .contentShape(.capsule)
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 12)
-            .accessibilityHint("打开全部车辆控制")
+            moreControlsButton
+                .padding(.top, 12)
 
             Spacer(minLength: 0)
         }
@@ -696,8 +685,122 @@ struct HomeView: View {
         .frame(height: max(300, containerHeight - 120))
     }
 
+    /// 「更多控制」那颗胶囊。两种形态同一颗（竖屏也只剩这一排四个圆钮）。
+    private var moreControlsButton: some View {
+        Button {
+            showAllControls = true
+        } label: {
+            Text("更多控制")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.8))
+                .padding(.horizontal, 20)
+                .frame(height: 32)
+                .background(.white.opacity(0.10), in: .capsule)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("打开全部车辆控制")
+    }
+
+    // MARK: - 竖屏：同一套构图，叠成一列
+    //
+    // 3.60 起主屏不再另起一套。手机上从上到下就是展开态那几块，顺序不变：
+    // 表头（车名 + 车况 + 续航）→ 两张读数卡 → 功能条 → 车 + 圆钮 → 入口清单。
+    // 展开态是「左栏 + 舞台」两列，手机是一列；卡片、字号、描边、背景全是同一份代码。
+
+    /// 竖屏读数卡高度。宽 358 时两块各 173，按 1.51:1 得到 115；
+    /// 小屏（Duo 外屏 320 宽）落到 96 的下限，数字仍然放得下。
+    private var phoneMetricCardHeight: CGFloat {
+        let base = containerWidth > 0 ? containerWidth : 390
+        return max(96, (base - 32 - 12) / 2 / 1.51)
+    }
+
+    /// 竖屏清单行高。手机上手指近、屏也宽松，比展开态那档略矮一点；
+    /// 无障碍字号下不加高，文字靠 `lineLimit(1)` + 缩放兜底。
+    private var phoneMenuRowHeight: CGFloat { 56 }
+
+    /// 竖屏车图的尺寸。
+    ///
+    /// 和展开态同一个算法（车图铺满可用宽度），只是这里的宽度是整屏减页边距。
+    /// 3D 画布在 `VehicleHero` 里按它 ×1.95 撑开，所以不能给太小——
+    /// 给到 1.25 倍是给旋转留余量：车转 90° 时车身投影会变长，画布太窄会被裁。
+    private var phoneHeroSize: CGFloat {
+        let base = containerWidth > 0 ? containerWidth : 390
+        return min(210, max(140, (base - 32) / Self.heroImageAspect * 1.22))
+    }
+
+    private var phoneContent: some View {
+        VStack(spacing: 12) {
+            stageTopBar(compact: true)
+
+            if showsChargeCard {
+                chargingMetricCard
+                    .frame(height: phoneMetricCardHeight)
+            } else {
+                HStack(spacing: 12) {
+                    wideMetricCard(
+                        value: state?.soc.map(String.init) ?? "--",
+                        unit: "%",
+                        title: "剩余电量",
+                        footer: "续航 \(rangeValueText) km",
+                        icon: "bolt.fill",
+                        iconTint: LeapStyle.accent
+                    )
+                    wideMetricCard(
+                        value: displayedTemp.map { String(Int($0.rounded())) } ?? "--",
+                        unit: "°",
+                        title: "车内温度",
+                        footer: store.climateOn ? "设定 \(store.climateTemperature)°C" : "空调已关闭",
+                        icon: "fan.fill",
+                        iconTint: nil
+                    )
+                }
+                .frame(height: phoneMetricCardHeight)
+            }
+
+            assistCard(height: 52)
+
+            phoneStage
+
+            menuCard(rowHeight: phoneMenuRowHeight)
+
+            privacyNote
+        }
+    }
+
+    /// 竖屏舞台：车 + 一排四颗圆钮 + 「更多控制」。
+    ///
+    /// 和展开态一样是 3D 车模、手指能转。竖屏不给整屏高度（上面还有表头和卡片），
+    /// 车按自身尺寸站住，剩下的高度留给清单——清单可以滚。
+    private var phoneStage: some View {
+        VStack(spacing: 0) {
+            VehicleHero(
+                size: phoneHeroSize,
+                badges: EmptyView(),
+                canvasRatio: 1.36,
+                carBoost: 1.10,
+                prefers3D: true,
+                threeDRadius: 11,
+                spinnable: true
+            )
+
+            quickControls(
+                columns: 4,
+                iconOnly: true,
+                foreground: .white,
+                alwaysCollapsed: true,
+                circleChrome: true
+            )
+            .padding(.top, 2)
+
+            moreControlsButton
+                .padding(.top, 10)
+        }
+        .padding(.top, 2)
+    }
+
     /// 「更多控制」弹层：展开态车下只放得下四个，剩下的在这里。
-    private var wideControlSheet: some View {
+    private var controlSheet: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("更多控制")
@@ -752,32 +855,12 @@ struct HomeView: View {
         return false
     }
 
-    /// 刚结束的那次充电：`chargeState == 2` 时 `active` 已经被收尾清空，
-    /// 但「这次充了多少度」要等这条记录落库才拿得到。只认三小时内的，
-    /// 再久就是上一次充电了，摆在「充电完成」卡上会张冠李戴。
-    private var justFinishedCharge: ChargeRecord? {
-        guard let latest = chargeRecorder.charges.first,
-              Date().timeIntervalSince(latest.endAt) < 3 * 3600 else { return nil }
-        return latest
-    }
-
-    /// 背景色随车辆当前最显著的状态走。
-    private var backgroundTint: Color {
-        if state?.isCharging == true { return LeapStyle.accent }
-        if store.climateOn { return store.climateMode == .hot ? LeapStyle.warm : LeapStyle.cool }
-        return LeapStyle.cool
-    }
-
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
-                // 展开态换成「黄昏天光」舞台：左边一列浮层卡片、右边整块留白给车，
-                // 白画布在那套构图里会让卡片失去依托（见 `WideStageBackground`）。
-                if isWideLayout {
-                    WideStageBackground()
-                } else {
-                    LeapBackground(tint: backgroundTint)
-                }
+                // 一块舞台，两种形态。主屏和展开态是同一台车的两块屏：
+                // 一边黄昏一边白底，合上折叠屏就像换了个 App（见 `StageBackground`）。
+                StageBackground()
 
                 // 高频控车属于车辆内容，而不是第二层导航。它跟着车辆舞台一起滚动，
                 // 底部只保留系统 Tab Bar，小屏或大字号则自然滚动查看其余车况。
@@ -789,38 +872,16 @@ struct HomeView: View {
                                 // 旧版是「左车右控」两栏：车在左、三列按钮方阵在右，
                                 // 看起来像一个放大版的手机页。展开态的屏幕是横向的，
                                 // 该像一块仪表台——左边一列浮层（读数、入口、列表），
-                                // 右边整块留给车，车下只放一排图标，最右一条竖导轨。
+                                // 右边整块留给车，车下只放一排图标。
                                 wideContent
                             } else {
-                                // 竖屏：头部照旧带读数（`dashboardHeader`），下面不再重复一条。
-                                dashboardHeader
-                                // 3.52 特斯拉式：车图向左右各出血 12pt（贴到距屏幕边 4pt），
-                                // 再用 `carBoost` 放大一成——单靠内容宽 358pt，车只占屏 49%，
-                                // 在特斯拉那种构图里车应该占七成以上。
-                                VehicleHero(
-                                    size: heroSize,
-                                    badges: statusBadges,
-                                    canvasRatio: phoneCanvasRatio,
-                                    carBoost: 1.10
-                                )
-                                .padding(.horizontal, -12)
-
-                                chargeCardBlock
-                                quickControls(columns: 4)
-                            }
-
-                            // 充电时这四张照摆：充电时正好是闲下来看车况的时候，
-                            // 之前藏过一版，反馈是「怎么一充电就少了一排」。
-                            // 腾地方的事交给控制条——充电开始时它的扩展排自动收起。
-                            // 展开态不摆：车况那四格的内容已经收进左栏列表，
-                            // 再铺一排会把车挤成一条。
-                            if !isWideLayout {
-                                statusGrid
-                                privacyNote
+                                // 竖屏把这套构图叠成一列：同一块表头、同一对读数卡、
+                                // 同一条功能条、同一排圆钮、同一张清单（见 `phoneContent`）。
+                                phoneContent
                             }
                         }
                         .padding(.horizontal, isWideLayout ? 20 : 16)
-                        .padding(.top, isWideLayout ? 18 : headerTopInset)
+                        .padding(.top, isWideLayout ? 18 : 8)
                         .padding(.bottom, 10)
                         // 手机上是 720；展开态放到 1100，让左右两栏都有呼吸，
                         // 再宽就收进居中主列，不让卡片无限摊开。
@@ -839,9 +900,12 @@ struct HomeView: View {
                 }
             }
             // 首页大标题在内容区里,系统那条空的内联导航栏只会占约 44pt 的死白——
-            // 大屏尤其明显。直接隐藏它,顶部间距改由 headerTopInset 自适应地给。
+            // 大屏尤其明显。直接隐藏它，顶部间距由下面那行 padding 自己给。
             // 只作用于根页,push 进去的子页各自带返回栏,不受影响。
             .toolbar(.hidden, for: .navigationBar)
+            // 「更多控制」两形态共用一张弹层：竖屏也只剩一排四颗圆钮，
+            // 后备箱 / 遮阳帘 / 天窗 / 前备箱都收在这里。
+            .sheet(isPresented: $showAllControls) { controlSheet }
             .sheet(isPresented: $showWindows) {
                 WindowControlSheet()
                     .presentationDetents([
@@ -901,68 +965,8 @@ struct HomeView: View {
         }
     }
 
-    /// 窗口高度。车图和顶部间距都拿它当基准，**不能拿 `GeometryReader` 量到的可用高度**：
-    /// 每个二级页都挂了 `.toolbar(.hidden, for: .tabBar)`，返回时 Tab Bar 是动画恢复的，
-    /// pop 的第一帧首页量到的还是「没有 Tab Bar」那个大出约 49pt 的高度——车图先大 7%、
-    /// 整块内容先高 13pt，再一起落回去，看着就是「返回时页面缩了一下」。
-    ///
-    /// **3.49 起读窗口，不再读整块屏幕：** iPhone Duo 这类可缩放窗口里，同一个 App 可能跑在
-    /// 300×520 的浮窗里，而 `screen.bounds` 给的是整块屏——按它算，车图会大出一截、
-    /// 内容全被挤到可视区外（现象就是底部 Tab Bar 被窗口下沿切掉）。
-    /// `scene.coordinateSpace.bounds` 就是窗口自身，同样不受 Tab Bar 动画影响。
-    private static let windowHeight: CGFloat = {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        guard let scene else { return 852 }   // 只在 Preview 这类没有窗口的环境里走到
-        let height = scene.coordinateSpace.bounds.height
-        return height > 200 ? height : 852
-    }()
-
-    /// 首页的第一视觉永远是车辆。车图按屏幕高度取 19%，并把范围钉住，
-    /// 避免小屏被挤没、长屏又只剩一大片空白。
-    /// 上限是给车图留的余地——再大就顶到卡片上了；
-    /// 下限保证小屏或超大字号把卡片撑高之后，车还认得出来是辆车。
-    ///
-    /// 3.26 沉浸化：从 16.7% 提到 19%（上限 190→210、下限 132→140）。
-    /// 参照 LeapMore 那类同类应用的车况页——车占屏比例明显更大，上下留白才是车的呼吸。
-    /// 车身光池、玻璃卡都在按比例放大，多出来的约 20pt 由上下留白吸收，卡片位置不动。
-    private var heroSize: CGFloat {
-        // 展开态车图独占左栏，可以给得比手机大：窗口矮（380pt 级）时按 30% 取，
-        // 上下限夹住——太小看不出车型，太大把控制条挤下去。
-        if isWideLayout {
-            return min(230, max(150, Self.windowHeight * 0.30))
-        }
-        // 手机竖屏：下限从 140 放到 110，Duo 的外屏/浮窗可能只有 380pt 高。
-        return min(210, max(110, Self.windowHeight * 0.19))
-    }
-
-    /// 竖屏车图画布的高度比。**按图自身的大小反推**，不再写死 1.8。
-    ///
-    /// 车图是 2.47:1，宽度才是瓶颈：内容宽 + 左右各 12 出血，再乘 1.1 的视觉放大，
-    /// 就是车在屏幕上的真实高度。画布只比它高 16%——这 16% 是给上下羽化和落影留的。
-    /// 写死 1.8 时，6.3 吋上画布 292、图只有 170，上下白扔 120pt。
-    /// 夹在 1.0~1.8 之间：矮窗口（Duo 外屏 110pt）不会被裁，长屏也不会撑破首屏。
-    private var phoneCanvasRatio: CGFloat {
-        let base = (containerWidth > 0 ? containerWidth : 390) - 8
-        // 图宽 → 图高，再乘两级缩放：`carBoost 1.10` 是视觉放大，
-        // `0.76` 是 `VehicleHero.idleCarScale`（车图在画布里的实际占比）。
-        // 少乘这一档，画布会比车高出 30pt，又白留一圈。
-        let carHeight = base / Self.heroImageAspect * 1.10 * 0.76
-        return min(1.8, max(1.0, carHeight * 1.16 / max(1, heroSize)))
-    }
-
     /// 内置实车图的宽高比（1100×445）。换图要一起改。
     private static let heroImageAspect: CGFloat = 1100.0 / 445.0
-
-    /// 隐藏系统内联导航栏后,标题到状态栏的间距改由自己给,并按屏幕高度自适应:
-    /// 小屏(SE / mini)维持原导航栏那段间距,标题位置几乎不变;屏越高收得越窄,
-    /// 把原先浪费的空栏高度让给车辆内容,大屏仍留一点呼吸。只优化大屏、不动小屏。
-    /// 812 / 945 是原来那对阈值(按可用高度的 680 / 800)折算到屏幕高度的结果:
-    /// SE=667、mini=812、15/16=852、Pro Max=932,各档间距与原先差 < 2pt。
-    private var headerTopInset: CGFloat {
-        let t = min(1, max(0, (Self.windowHeight - 812) / (945 - 812)))
-        return 42 - t * (42 - 10)   // 小屏 42(≈原导航栏)→ 大屏 10(留呼吸)
-    }
 
     // MARK: - 续航与状态卡
 
@@ -970,100 +974,6 @@ struct HomeView: View {
         guard let state else { return "--" }
         if state.hasFuel, let energy = state.energyRange { return "\(energy)" }
         return state.expectedMileage.map(String.init) ?? "--"
-    }
-
-    /// 状态卡。窄屏 2×2；**宽屏（iPhone Duo 内屏）一行四张**——
-    /// 特斯拉在 Duo 上就是这么摆的：一排紧凑的方形状态块，宽度才不被浪费。
-    /// 无障碍字号维持 2×2：四张一行的话每张只剩一百出头，大字号塞不下。
-    private var statusGrid: some View {
-        LazyVGrid(
-            columns: Array(
-                repeating: GridItem(.flexible(), spacing: 10),
-                count: isWideLayout ? 4 : 2
-            ),
-            spacing: 10
-        ) {
-            if store.windowsControllable {
-                Button { showWindows = true } label: {
-                    statusCard(
-                        icon: "car.top.door.front.left.and.front.right.open",
-                        title: "车门车窗",
-                        value: doorWindowSummary,
-                        alert: state?.anyDoorOpen == true
-                    )
-                }
-                .buttonStyle(.plain)
-            } else {
-                statusCard(
-                    icon: "car.top.door.front.left.and.front.right.open",
-                    title: "车门车窗",
-                    value: doorWindowSummary,
-                    alert: state?.anyDoorOpen == true
-                )
-            }
-
-            Button { showTires = true } label: {
-                statusCard(
-                    icon: "gauge.with.dots.needle.bottom.50percent",
-                    title: "胎压",
-                    value: tireSummary,
-                    alert: state?.hasTireWarning == true
-                )
-            }
-            .buttonStyle(.plain)
-
-            NavigationLink(value: HomeRoute.tripHistory) {
-                statusCard(icon: "road.lanes", title: "今日行程", value: todayTripSummary)
-            }
-            .buttonStyle(.plain)
-
-            NavigationLink(value: HomeRoute.location) {
-                statusCard(
-                    icon: "location.fill",
-                    title: "车辆位置",
-                    value: store.locationName ?? "查看位置",
-                    tint: LeapStyle.link
-                )
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    /// 一张状态卡：一行小图标 + 标题，下面一行值。
-    private func statusCard(
-        icon: String,
-        title: String,
-        value: String,
-        alert: Bool = false,
-        tint: Color = LeapStyle.secondaryLabel
-    ) -> some View {
-        // 标题小一号灰着、数值大半档立起来——同类型卡片统一这组字阶，
-        // 视线扫过去先看到四个数值，标签是注脚不是主角。
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .medium))
-                Text(title)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(LeapStyle.secondaryLabel)
-
-            Text(value)
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(alert ? LeapStyle.alert : (tint == LeapStyle.secondaryLabel ? LeapStyle.ink : tint))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // 3.26 沉浸化：实底换成玻璃。首页里最后两块「不透的面」撤掉之后，
-        // 背景的状态光晕能从每一张卡后面透上来，整页是同一个环境。
-        // 圆角 18 保持（同排玻璃卡的体系）；可读性靠玻璃自身的模糊背衬，浅色下同样成立。
-        .leapGlass(.regular, in: .rect(cornerRadius: 18, style: .continuous))
-        .contentShape(.rect(cornerRadius: 18, style: .continuous))
     }
 
     private var doorWindowSummary: String {
@@ -1079,187 +989,6 @@ struct HomeView: View {
         guard !today.isEmpty else { return "今天还没跑" }
         let km = today.reduce(0) { $0 + $1.distanceKm }
         return "\(today.count) 趟 · \(Int(km.rounded())) km"
-    }
-
-    /// 车名 + 车况。**只有展开态用**（读数在车下面，见 `rangeReadout`）。
-    private var compactHeader: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(store.vehicleName)
-                .font(.title2.weight(.semibold))
-                .lineLimit(1)
-            Text(subtitleWithTemp)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .contentTransition(.numericText())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 2)
-    }
-
-    /// 车名 + 车况 + 电量 / 续航 / 油量。**竖屏用，保持 3.51 的样子**。
-    ///
-    /// 3.52 一度把所有形态的读数都搬到车下面，但竖屏的头部本来就窄，
-    /// 读数挪走之后车虽然大了，左上角空出一块、读数又离车太远。
-    /// 特斯拉式只管展开态（左右两栏、横向够宽），竖屏回原样。
-    private var dashboardHeader: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(store.vehicleName)
-                .font(.title2.weight(.semibold))
-                .lineLimit(1)
-            Text(subtitleWithTemp)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .contentTransition(.numericText())
-
-            // 电量 / 续航收成两行小读数，跟在车名底下：左上角是阅读起点，
-            // 车名、状态、读数连成一组读完，视线正好落到车上。
-            NavigationLink(value: HomeRoute.charge) {
-                VStack(alignment: .leading, spacing: 8) {
-                    meterRow(
-                        value: state?.soc.map(String.init) ?? "--",
-                        unit: "%",
-                        fill: socFraction,
-                        tint: LeapStyle.accent,
-                        track: LeapStyle.accent.opacity(0.16)
-                    )
-                    meterRow(
-                        value: rangeValueText,
-                        unit: "km",
-                        fill: socFraction,
-                        tint: LeapStyle.ink.opacity(0.88),
-                        track: LeapStyle.ink.opacity(0.12)
-                    )
-                    if let fuel = state?.gasolinePercent {
-                        meterRow(
-                            value: String(fuel),
-                            unit: "%",
-                            fill: Double(fuel) / 100,
-                            tint: LeapStyle.ink.opacity(0.88),
-                            track: LeapStyle.ink.opacity(0.12)
-                        )
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 8)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 2)
-    }
-
-    /// 电量 / 续航 / 油量读数，横排一条。**只在展开态出现**（放在车图下方）。
-    ///
-    /// 展开态横向够宽，头部只留「车名 + 状态」，两项读数贴着车放，
-    /// 视线从车移到数字是同一段路；竖屏仍用 `dashboardHeader` 里那两行竖排读数，
-    /// 那边头部窄，读数挪到车下会离车太远、左上角还空一块。
-    ///
-    /// 用 `FlowLayout` 而不是 `HStack`：增程车多一条油量，三条在窄屏放不下时
-    /// 自动换行，不会把读数压成省略号。
-    private var rangeReadout: some View {
-        NavigationLink(value: HomeRoute.charge) {
-            FlowLayout(spacing: 20) {
-                // 电量：绿条，轨道用同色低透明度——不同色系混着画，
-                // 灰轨道配绿填充会让人以为条没填满。
-                meterRow(
-                    value: state?.soc.map(String.init) ?? "--",
-                    unit: "%",
-                    fill: socFraction,
-                    tint: LeapStyle.accent,
-                    track: LeapStyle.accent.opacity(0.16)
-                )
-                // 续航：跟电量同一套字号和条高，只靠墨色深浅分主次。
-                meterRow(
-                    value: rangeValueText,
-                    unit: "km",
-                    fill: socFraction,
-                    tint: LeapStyle.ink.opacity(0.88),
-                    track: LeapStyle.ink.opacity(0.12)
-                )
-                // 增程车多一条小油量条；纯电车没有这个信号，自然不出现。
-                if let fuel = state?.gasolinePercent {
-                    meterRow(
-                        value: String(fuel),
-                        unit: "%",
-                        fill: Double(fuel) / 100,
-                        tint: LeapStyle.ink.opacity(0.88),
-                        track: LeapStyle.ink.opacity(0.12)
-                    )
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-    }
-
-    /// 电量占比。**必须先把 Int 转成 Double 再除**：写成 `Double((soc) / 100)`
-    /// 是整数除法，电量不足 100 时结果恒为 0，电量条就只剩一条缝。
-    private var socFraction: Double { Double(state?.soc ?? 0) / 100 }
-
-    /// 一行读数。电量 / 续航（/ 油量）**完全同一套尺寸**，只有颜色深浅分主次：
-    ///
-    /// - 数字区固定 66pt、条固定 72pt，两条的左端和右端都对得齐，整组是一个仪表堆，
-    ///   不会因为「512」比「60」宽两格就把下面那条推歪。
-    /// - 数字 17pt 半粗圆体、单位 11pt、条统一 4pt——原来续航比电量大一号、
-    ///   条厚半档，两行看起来没对齐，用户以为是两组东西。
-    /// - 主次靠墨色表达：续航墨 88%、电量用品牌绿，轨道都压到 12%~16%。
-    private func meterRow(
-        value: String,
-        unit: String,
-        fill: Double,
-        tint: Color,
-        track: Color
-    ) -> some View {
-        HStack(spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(value)
-                    .font(.system(size: 17, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .tracking(-0.3)
-                    .foregroundStyle(LeapStyle.ink)
-                    .contentTransition(.numericText())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(unit)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(LeapStyle.secondaryLabel)
-            }
-            .frame(width: 66, alignment: .leading)
-
-            Capsule()
-                .fill(track)
-                .frame(width: 72, height: 4)
-                .overlay(alignment: .leading) {
-                    Capsule()
-                        .fill(tint)
-                        .frame(width: max(4, 72 * min(1, max(0, fill))))
-                        .animation(.smooth(duration: 0.6), value: fill)
-                }
-        }
-    }
-
-    /// 副标题 + 车内温度。温度原来挂在车下铭牌上，铭牌撤了就并进这一行，
-    /// 左上角一组信息里就能读完「什么车 · 什么状态 · 多少度」。
-    private var subtitleWithTemp: String {
-        var parts = [subtitle]
-        if let temperature = displayedTemp { parts.append("\(Int(temperature.rounded()))°C") }
-        return parts.joined(separator: " · ")
-    }
-
-    /// 标题下面这一行既报车况新鲜度，也在有异常时优先报异常。
-    private var subtitle: String {
-        // 车要 5-10 秒才动作，这段时间必须明确说"在等"，否则看起来就是没反应，
-        // 用户会反复点同一个按钮。
-        if let confirming = store.confirmingLabel { return "\(confirming) · 等待车辆响应…" }
-        guard let state else { return store.isRefreshing ? "正在读取车况…" : "等待车况" }
-        if state.anyDoorOpen { return "有车门未关闭" }
-        if state.hasTireWarning { return "胎压异常，请尽快检查" }
-        guard let updated = store.lastUpdated else { return chargeLabel }
-        return Self.freshnessText(reportedAt: store.reportedAt, fetchedAt: updated)
     }
 
     /// 车况新鲜度。
@@ -1292,105 +1021,6 @@ struct HomeView: View {
     /// 时钟回拨或车端时间略微超前时会算出负数，一律当作 0，别说出「-2 分钟前」。
     private static func elapsedSeconds(since date: Date) -> Int {
         max(0, Int(Date.now.timeIntervalSince(date)))
-    }
-
-    /// 车图下面那排徽章。
-    ///
-    /// 车锁常驻——锁没锁上是每次看这一屏都想知道的事。车窗、尾门、前备箱只在开着时
-    /// 才出现：关好是常态，天天挂一颗「尾门已关」的徽章等于每天报告一件没发生的事，
-    /// 真出事那次反而淹在里面。哨兵同理只在开着时出现，但用冷静色不用告警色——
-    /// 它是主动开启的功能，不是没关好的洞。
-    ///
-    /// 天窗和遮阳帘（2026-11-19 起，信号 `1718` / `1724`）只在车报了、且确实开着时出现。
-    /// 天窗开着跟车窗没关是一类事——下雨会进水——所以用告警色；遮阳帘开着不是隐患，
-    /// 跟哨兵一样用冷静色，只告诉你它开着。不报这两个信号的车（多数车型）照旧没有这两颗。
-    ///
-    /// 行驶中门锁本就是解锁的，这时再报一颗告警色的「已解锁」是误报——看着像出事，
-    /// 其实只是在开车。所以行驶中把这颗徽章整个换成中性色的「行驶中」，停车后自然
-    /// 恢复成锁/解锁。判据是官方那套挡位（见 `VehicleState.isDriving`）。
-    ///
-    /// 容器是居中的 `FlowLayout` 不是 `HStack`：装货那种场景（解锁 + 尾门 + 前备箱 +
-    /// 车窗）四五颗一起亮，一行摆不下，挤在 `HStack` 里会溢出屏幕两侧。
-    private var statusBadges: some View {
-        let driving = state?.isDriving ?? false
-        let locked = state?.isLocked ?? true
-        return FlowLayout(spacing: 8, centersRows: true) {
-            if driving {
-                StatusPill(
-                    text: "行驶中",
-                    systemImage: "steeringwheel",
-                    tint: LeapStyle.cool
-                )
-            } else {
-                // 锁好了是常态，不给它上色——一颗常驻的绿徽章天天在报一件没发生的事，
-                // 真解锁那次的琥珀色反而不显眼了。锁着只报事实，颜色留给异常。
-                StatusPill(
-                    text: locked ? "已锁车" : "已解锁",
-                    systemImage: locked ? "car.side.lock.fill" : "car.side.lock.open.fill",
-                    tint: locked ? .secondary : LeapStyle.caution
-                )
-                // 「停着没动」本身就是一条信息，官方首页也是锁车、驻车两颗并排。
-                // 行驶中已经由上面那颗说了，这里不重复。
-                StatusPill(
-                    text: "已驻车",
-                    systemImage: "parkingsign",
-                    tint: LeapStyle.cool
-                )
-            }
-            if state?.trunkOpen == true {
-                StatusPill(
-                    text: "尾门开启",
-                    // 和车辆遥控簇的尾门按钮用同一套「车尾特写」字形，
-                    // 同一件事在两处不该长成两个样子。
-                    systemImage: "car.side.rear.open.crop.fill",
-                    tint: LeapStyle.caution
-                )
-            }
-            if state?.frontTrunkOpen == true {
-                StatusPill(
-                    text: "前备箱开启",
-                    // 同上，跟控制栏前备箱按钮的「车头特写」字形保持一套。
-                    systemImage: "car.side.front.open.crop.fill",
-                    tint: LeapStyle.caution
-                )
-            }
-            if windowsOpen {
-                StatusPill(
-                    text: "车窗开启",
-                    systemImage: "car.window.right",
-                    tint: LeapStyle.caution
-                )
-            }
-            if state?.sunroofOpen == true {
-                StatusPill(
-                    text: "天窗开启",
-                    systemImage: "sun.max.fill",
-                    tint: LeapStyle.caution
-                )
-            }
-            if state?.sunshadeOpen == true {
-                StatusPill(
-                    text: "遮阳帘开启",
-                    systemImage: "sun.horizon.fill",
-                    tint: LeapStyle.cool
-                )
-            }
-            if state?.sentinelOn == true {
-                StatusPill(
-                    text: "哨兵开启",
-                    systemImage: "shield.fill",
-                    tint: LeapStyle.cool
-                )
-            }
-        }
-        .animation(.smooth, value: driving)
-        .animation(.smooth, value: locked)
-        .animation(.smooth, value: state?.trunkOpen)
-        .animation(.smooth, value: state?.frontTrunkOpen)
-        .animation(.smooth, value: windowsOpen)
-        .animation(.smooth, value: state?.sunroofOpen)
-        .animation(.smooth, value: state?.sunshadeOpen)
-        .animation(.smooth, value: state?.sentinelOn)
     }
 
     /// 有任何一扇上报的车窗没关严。读不到就不算开着——不知道不等于有事。
@@ -2469,7 +2099,6 @@ enum WindowPosition {
         }
     }
 }
-
 
 /// 首页的导航目的地。用值驱动，桌面卡片的深链和手动点击才能走同一条路径。
 enum HomeRoute: Hashable {
