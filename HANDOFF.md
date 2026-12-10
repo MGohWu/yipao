@@ -1,6 +1,6 @@
 # 交接说明（HANDOFF）
 
-> 最后更新：2026-12-10 12:12，版本 **3.60**（主屏改成和展开态同一套 UI：同一块表头、读数卡、功能条、圆钮、清单）。**已出 `iphoneos27.2` 包**（run `48469348732`）。给「换一台电脑继续」或「隔几天回来」的自己看。
+> 最后更新：2026-12-10 12:20，版本 **3.61**（主屏改成和展开态同一套 UI：同一块表头、读数卡、功能条、圆钮、清单）。**已出 `iphoneos27.2` 包**（run `48469348732`）。3.61 按竖屏实拍修遮挡，**待出包**。给「换一台电脑继续」或「隔几天回来」的自己看。
 > 代码、文档、产物全在 GitHub，**不依赖任何一台本地机器**；本地只有对话记录。
 
 ## 一、现在到哪了
@@ -8,7 +8,7 @@
 | 项 | 值 |
 | --- | --- |
 | 应用名 | Leap跑（`CFBundleDisplayName`，App 与小组件同名） |
-| 当前版本 | `MARKETING_VERSION = 3.60`（见 `ios/project.yml`） |
+| 当前版本 | `MARKETING_VERSION = 3.61`（见 `ios/project.yml`） |
 | 最新产物 | **3.60**：`DTSDKName = iphoneos27.2`（run `48469348732`，第 1 批 4 分钟命中），3.11 MB，未签名，SHA-256 `efc8f787…425bf0` |
 | 仓库 | https://github.com/MGohWu/yipao （public，GPL-3.0，三端源码） |
 | Bundle ID | `app.silver9175.tomato8924` / `.widget` / `.tests` |
@@ -260,6 +260,7 @@ tools/                   构建 / 推送辅助脚本（见下）
 | 3.58 | **车模改成「转」+ 右缘去重**（用户实拍：右缘两条导轨并排、车只能平移不能转）：① 删 `draggable` / `heroDrag` / `dragOffset`；② `VehicleHero.prefers3D`——展开态默认 3D，手指拖由渲染器 OrbitControls 转，能看车头/车侧/车尾；③ **实测这台 C10 有 3D 包**（录屏里车能 360° 转），`spinnable` 只是 3D 起不来时的兜底：2D 图绕竖直轴 `rotation3DEffect` ±26° + 水平位移 + 极轻明暗，`spinEnabled` 按「有没有 3D 资源」判，有真 3D 不接；④ 删自绘 `wideRail`——iOS 26 的 `TabView` 在 regular 宽度下自己浮一条玻璃胶囊，3.57 又画一条才成双，`wideTrailingGutter = 72` 只让位、HStack 用 `Color.clear` 占住；⑤ 舞台 `canvasRatio` 1.18→**1.42**、3D 画布 `size*1.95` 放大 `1.34`、2D `carBoost` 1.10 |
 | 3.59 | **照实机录屏修 3D 车**（用户给了 9.5s 手指转车的录屏）：① 车头转到侧后被**一道竖直切线硬切**——`radius: 11` 是竖屏那档，展开态画布只有 250pt 宽，车转 90° 时车身长度投影超出画布被 WebView 裁掉；`CarModelParam.serverJSON` 加 `radius` 参数、`CarModel3DView.cameraRadius` 透传，展开态用 **13**，`scaleEffect` 1.34→**1.22**；② 3D 车**没有接地影**、像飘在地平线上：`heroGlow` 加 `prefers3D` 分支（0.78 宽 / 4.5% 高 / 34% 黑 / y=0.90）；③ 背光面黑成一团：3D 层 `.brightness(0.035)`（加性，透明区不受影响）；④ 画布 `canvasRatio` 1.42→1.36 |
 | 3.60 | **主屏与展开态统一成一套 UI**（用户：「那把主屏的 UI 和风格也改成展开后那种显示方式吧」「主屏和展开后的风格 UI 都要一致」）：竖屏不再另起一套，改成同一套组件的单列堆叠——表头（车名 + 车况图标 + 续航大数字 / 电量细条 / 电池）、两张 1.51:1 读数卡（插枪换充电卡）、充电\|空调功能条、3D 车 + 4 颗圆钮 + 「更多控制」、六行入口清单；背景两形态共用 `StageBackground`（原 `WideStageBackground` 改名，竖屏也从白底改黄昏）；`stageTopBar` / `rangeBlock` / `assistCard` / `menuCard` / `menuRow` 全部参数化（`compact`），删掉 `dashboardHeader` / `statusGrid` / `statusCard` / `meterRow` / `rangeReadout` / `chargeCardBlock` / `compactHeader` 等 **581 行**旧竖屏代码；清单补「车门车窗」（展开态原先根本点不到），5 行→6 行、行高按六等分；「更多控制」弹层提到两形态共用；竖屏也默认 3D 可转（`threeDRadius: 11`）。**已出 27.2 包**（run `48469348732`，第 1 批 4 分钟命中） |
+| 3.61 | **照 3.60 竖屏实拍修遮挡**：① Duo 内屏竖拿（约 375×500pt）宽度仍算 regular，iOS 26 的 `TabView` 把 tab bar 换成**右缘玻璃胶囊**，车右侧和最右那颗空调圆钮被压在底下——新增 `phoneSidebarGutter`（regular 时 72），竖屏内容整体让位；② 系统状态栏也在右上角，「390 km」跟 12:12 / 环形电量叠在一起——表头 `trailing` 让 78，续航条 76→70、藏掉电池图形；③ 车头被画布左缘切（画布硬放大 1.22 + `threeDRadius: 11` 太近）：改 12，`phoneHeroSize` / `phoneMetricCardHeight` 改按「扣掉侧栏让位」的可用宽算；④ 底部留 8pt 缝，别让「更多控制」压在悬浮 tab bar 下 |
 ## 七、已知问题（重要，别重复踩）
 
 ### 1. 国区拿不到官方逐趟行程 / 充电明细

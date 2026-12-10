@@ -201,7 +201,11 @@ struct HomeView: View {
     /// 电量收进那枚电池图形里，只用来看个大概。
     ///
     /// **两种形态共用这一条。** 竖屏（`compact`）只是把车名收到 19pt、
-    /// 续航条收到 76pt、数字降到 28——同一个表头，主屏和展开态一眼是同一页。
+    /// 续航条收到 70pt、数字降到 28——同一个表头，主屏和展开态一眼是同一页。
+    ///
+    /// 竖屏也要让开右上角：Duo 内屏竖着拿时宽度仍算 regular，系统把状态栏
+    /// 摆到右上角（时间 / 环形电量 / 5G），续航块不让位就直接叠上去
+    /// （实机截图里「390 km」和 12:12 压在一起）。
     private func stageTopBar(compact: Bool) -> some View {
         HStack(alignment: .center, spacing: compact ? 10 : 14) {
             Text(store.vehicleName)
@@ -215,10 +219,10 @@ struct HomeView: View {
 
             Spacer(minLength: compact ? 6 : 12)
 
-            rangeBlock(compact: compact)
-                // 让开系统状态栏（时间 / Wi-Fi / 电量）：横屏时它就挂在右上角，
-                // 续航块再往右就会钻到它底下。竖屏状态栏在屏幕最顶上，不需要让。
-                .padding(.trailing, compact ? 0 : 78)
+            rangeBlock(compact: compact, showsBattery: compact ? phoneSidebarGutter == 0 : true)
+                // 让开系统状态栏（时间 / Wi-Fi / 电量）：横屏和 Duo 竖拿时它就挂在右上角，
+                // 续航块再往右就会钻到它底下。普通手机竖屏状态栏在正中，不用让。
+                .padding(.trailing, compact ? phoneSidebarGutter : 78)
         }
         .frame(height: 52)
     }
@@ -245,7 +249,11 @@ struct HomeView: View {
     }
 
     /// 续航块：大数字 + 一条电量细条，右边一枚电池。
-    private func rangeBlock(compact: Bool) -> some View {
+    ///
+    /// 竖屏的宽度是抢出来的：Duo 竖拿要留 72pt 给右缘侧栏、78pt 给状态栏，
+    /// 343 的可用宽只剩 271，那枚电池图形只好先撤（电量百分比本来就印在
+    /// `剩余电量` 卡上，这里省掉不丢信息）。
+    private func rangeBlock(compact: Bool, showsBattery: Bool = true) -> some View {
         HStack(alignment: .center, spacing: compact ? 9 : 12) {
             VStack(alignment: .trailing, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -275,10 +283,12 @@ struct HomeView: View {
                             .frame(width: max(3, proxy.size.width * wideSocFraction))
                     }
                 }
-                .frame(width: compact ? 76 : 104, height: 3)
+                .frame(width: compact ? 70 : 104, height: 3)
             }
 
-            wideBatteryGlyph
+            if showsBattery {
+                wideBatteryGlyph
+            }
         }
     }
 
@@ -708,11 +718,21 @@ struct HomeView: View {
     // 表头（车名 + 车况 + 续航）→ 两张读数卡 → 功能条 → 车 + 圆钮 → 入口清单。
     // 展开态是「左栏 + 舞台」两列，手机是一列；卡片、字号、描边、背景全是同一份代码。
 
+    /// 竖屏要让给系统侧栏的宽度。
+    ///
+    /// Duo 内屏竖着拿（约 375×500pt）时宽度仍算 regular，iOS 26 的 `TabView`
+    /// 会把底部 tab bar 换成右缘一条玻璃胶囊——和横屏是同一个东西。
+    /// 实机截图里车右侧、最右那颗空调圆钮都压在胶囊底下，所以竖屏也得让 72。
+    private var phoneSidebarGutter: CGFloat {
+        hSizeClass == .regular ? wideTrailingGutter : 0
+    }
+
     /// 竖屏读数卡高度。宽 358 时两块各 173，按 1.51:1 得到 115；
     /// 小屏（Duo 外屏 320 宽）落到 96 的下限，数字仍然放得下。
     private var phoneMetricCardHeight: CGFloat {
         let base = containerWidth > 0 ? containerWidth : 390
-        return max(96, (base - 32 - 12) / 2 / 1.51)
+        let usable = max(200, base - 32 - phoneSidebarGutter - 12)
+        return max(88, usable / 2 / 1.51)
     }
 
     /// 竖屏清单行高。手机上手指近、屏也宽松，比展开态那档略矮一点；
@@ -726,7 +746,9 @@ struct HomeView: View {
     /// 给到 1.25 倍是给旋转留余量：车转 90° 时车身投影会变长，画布太窄会被裁。
     private var phoneHeroSize: CGFloat {
         let base = containerWidth > 0 ? containerWidth : 390
-        return min(210, max(140, (base - 32) / Self.heroImageAspect * 1.22))
+        // 减页边距、再减侧栏让位：Duo 竖拿只剩 271，车按这个宽度算才不会顶出画面。
+        let usable = max(220, base - 32 - phoneSidebarGutter)
+        return min(210, max(120, usable / Self.heroImageAspect * 1.22))
     }
 
     private var phoneContent: some View {
@@ -766,6 +788,11 @@ struct HomeView: View {
 
             privacyNote
         }
+        // 右缘玻璃胶囊是浮在内容上的，不占布局：不显式让出一条，
+        // 车和圆钮会从它底下穿过去。
+        .padding(.trailing, phoneSidebarGutter)
+        // 系统那圈悬浮 tab bar 也压着内容底部，留一点缝给「更多控制」。
+        .padding(.bottom, 8)
     }
 
     /// 竖屏舞台：车 + 一排四颗圆钮 + 「更多控制」。
@@ -780,7 +807,9 @@ struct HomeView: View {
                 canvasRatio: 1.36,
                 carBoost: 1.10,
                 prefers3D: true,
-                threeDRadius: 11,
+                // 竖屏画布比展开态宽，11 那档车头会顶出画布（实机左侧保险杠被切）；
+                // 12 是把车往里收一档，仍然看得出车身线条。
+                threeDRadius: 12,
                 spinnable: true
             )
 
