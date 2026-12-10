@@ -140,7 +140,8 @@ struct HomeView: View {
     private func quickControls(
         columns: Int,
         iconOnly: Bool = false,
-        foreground: Color? = nil
+        foreground: Color? = nil,
+        alwaysCollapsed: Bool = false
     ) -> some View {
         QuickControlBar(
             showTrunk: $showTrunk,
@@ -152,7 +153,9 @@ struct HomeView: View {
             columns: columns,
             iconOnly: iconOnly,
             chrome: !iconOnly,
-            foreground: foreground
+            foreground: foreground,
+            // 展开态只有一排：舞台高度本来就紧，第二排 + 「收起」会被屏幕切掉一半。
+            alwaysCollapsed: alwaysCollapsed
         )
     }
 
@@ -165,13 +168,18 @@ struct HomeView: View {
         return min(320, max(220, base * 0.30))
     }
 
-    /// 最右侧竖导轨。只放得下图标，44 是「40 触控区 + 两侧 2pt」。
-    private var wideRailWidth: CGFloat { 44 }
+    /// 右侧让位宽度。
+    ///
+    /// iOS 18 的 `TabView` 在 regular 尺寸类下自己会长出一条竖导航（浮在右缘），
+    /// 3.54 又在它旁边画了一条一模一样的自定义导轨——实机截图里就是两条，
+    /// 时钟底下那条还压着状态栏。3.56 把自定义导轨删掉，这里只留出让位的宽度，
+    /// 别让车下的图标排钻到系统导轨底下。72 = 导轨 56 + 两侧留白。
+    private var wideTrailingGutter: CGFloat { 72 }
 
-    /// 车那块舞台的可用宽度：窗口减两侧页边距（各 20）、左栏、两条 16pt 间距、导轨。
+    /// 车那块舞台的可用宽度：窗口减两侧页边距（各 20）、左栏、两条 16pt 间距、右侧让位。
     private var wideStageWidth: CGFloat {
         let base = containerWidth > 0 ? containerWidth : 650
-        return max(220, base - 40 - wideSideWidth - 32 - wideRailWidth)
+        return max(220, base - 40 - wideSideWidth - 32 - wideTrailingGutter)
     }
 
     private var wideContent: some View {
@@ -180,7 +188,6 @@ struct HomeView: View {
             HStack(alignment: .top, spacing: 16) {
                 wideSidePanel
                 wideStage
-                wideRail
             }
         }
     }
@@ -233,44 +240,57 @@ struct HomeView: View {
     /// 3.54 之前这里垫的是比例条，数字下面那条细线在小屏上根本看不出电量差，
     /// 反而把卡片切成三截；换成信息带之后同一块面积能多放一句有用的话。
     private var wideSidePanel: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                wideMetricCard(
-                    value: state?.soc.map(String.init) ?? "--",
-                    unit: "%",
-                    title: "剩余电量",
-                    footer: "续航 \(rangeValueText) km",
-                    icon: "bolt.fill",
-                    iconTint: LeapStyle.accent
-                )
-                wideMetricCard(
-                    value: displayedTemp.map { String(Int($0.rounded())) } ?? "--",
-                    unit: "°",
-                    title: "车内温度",
-                    footer: store.climateOn ? "设定 \(store.climateTemperature)°C" : "空调已关闭",
-                    icon: "fan.fill",
-                    iconTint: nil
-                )
-            }
-            .frame(height: wideMetricCardHeight)
-
-            HStack(spacing: 10) {
-                widePill("充电", icon: "bolt.fill", tint: LeapStyle.accent.opacity(0.95)) {
-                    path.append(HomeRoute.charge)
+        // 左栏在 Duo 上只有 400 出头的高度：两块卡 + 两枚胶囊 + 插枪时的充电卡
+        // 已经把它塞满，五行清单必然溢出——实机截图里「里程统计」被屏幕从中间切断。
+        // 交给 ScrollView 兜底：内容不超时不滚（`basedOnSize`），超了能滚到底，
+        // 宁可要一条要滑的栏，也不要一排被切掉一半的入口。
+        ScrollView(.vertical) {
+            VStack(spacing: 10) {
+                // 插着枪时整行让给充电卡：手机上那张白底大卡（`ChargingCard`）两百多高，
+                // 塞进 400 出头的左栏，下面五行清单必被切断；黄昏背景上一块纯白也扎眼。
+                // 这里换成同高的深色版，只讲「充到哪、还要多久」，细节点进去看。
+                if showsChargeCard {
+                    wideChargingCard
+                        .frame(height: wideMetricCardHeight)
+                } else {
+                    HStack(spacing: 10) {
+                        wideMetricCard(
+                            value: state?.soc.map(String.init) ?? "--",
+                            unit: "%",
+                            title: "剩余电量",
+                            footer: "续航 \(rangeValueText) km",
+                            icon: "bolt.fill",
+                            iconTint: LeapStyle.accent
+                        )
+                        wideMetricCard(
+                            value: displayedTemp.map { String(Int($0.rounded())) } ?? "--",
+                            unit: "°",
+                            title: "车内温度",
+                            footer: store.climateOn ? "设定 \(store.climateTemperature)°C" : "空调已关闭",
+                            icon: "fan.fill",
+                            iconTint: nil
+                        )
+                    }
+                    .frame(height: wideMetricCardHeight)
                 }
-                widePill("空调", icon: "fan.fill", tint: nil) {
-                    path.append(HomeRoute.climate)
+
+                HStack(spacing: 10) {
+                    widePill("充电", icon: "bolt.fill", tint: LeapStyle.accent.opacity(0.95)) {
+                        path.append(HomeRoute.charge)
+                    }
+                    widePill("空调", icon: "fan.fill", tint: nil) {
+                        path.append(HomeRoute.climate)
+                    }
                 }
+
+                // 清单行高按剩余高度算（见 `wideMenuRowHeight`）：Duo 内屏高一些行就松一些，
+                // 更扁的窗口压到 44 的下限。
+                wideMenuCard
             }
-
-            // 插着枪时充电卡跟到这里：展开态不摆状态栅格，
-            // 「还要多久」得有个地方落脚。
-            chargeCardBlock
-
-            // 清单行高按剩余高度算（见 `wideMenuRowHeight`）：Duo 内屏高一些行就松一些，
-            // 更扁的窗口压到 44 的下限，最后一行不会顶出屏幕。
-            wideMenuCard
+            .padding(.bottom, 6)
         }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
         .frame(width: wideSideWidth)
         .frame(maxHeight: .infinity, alignment: .top)
     }
@@ -350,6 +370,80 @@ struct HomeView: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .stroke(.white.opacity(0.12), lineWidth: 1)
         )
+    }
+
+    /// 展开态的充电卡：和两块读数卡同高，一整行。
+    ///
+    /// 只回答三件事：充到哪了、枪还插着没有、点进去看细节。手机上那张
+    /// `ChargingCard` 的解锁充电枪、功率曲线这些，点进充电页都能看到。
+    private var wideChargingCard: some View {
+        let soc = state?.soc ?? 0
+        let target = min(100, max(1, state?.chargeLimit ?? 100))
+        let finished = !isChargingNow
+        let fraction = min(1, max(0, Double(soc) / Double(target)))
+        return Button {
+            path.append(HomeRoute.charge)
+        } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 6) {
+                    Image(systemName: finished ? "checkmark.circle.fill" : "bolt.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(LeapStyle.accent)
+                    Text(finished ? "充电完成" : "充电中")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(LeapStyle.accent)
+                    Spacer(minLength: 6)
+                    if finished {
+                        Text("已充满")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.55))
+                    } else if let power = state?.chargePowerKW, power >= 0.5 {
+                        Text(String(format: "%.1f kW", power))
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.55))
+                            .contentTransition(.numericText())
+                    }
+                }
+
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text("\(soc)")
+                        .font(.system(size: 26, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .contentTransition(.numericText())
+                    Text("%")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6))
+                    Spacer(minLength: 4)
+                    Text("目标 \(target)%")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.18))
+                        Capsule()
+                            .fill(LeapStyle.accent)
+                            .frame(width: proxy.size.width * fraction)
+                    }
+                }
+                .frame(height: 4)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 13)
+            .padding(.top, 12)
+            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(.white.opacity(0.10), in: .rect(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(.white.opacity(0.12), lineWidth: 1)
+            )
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(finished ? "充电完成，\(soc)%，查看充电详情" : "充电中，\(soc)%，查看充电详情")
     }
 
     /// 一枚横向胶囊入口（充电 / 空调）。图标套一枚圆底，和视频里那两枚
@@ -454,7 +548,11 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
-    /// 右侧舞台：车居中，车下一排纯图标，再往下是「更多控制」。
+    /// 右侧舞台：车居中，车下一排纯图标。
+    ///
+    /// **画布比例 1.22（3.56 从 1.05 提上来）。** 1.05 时车图几乎顶满画布，
+    /// `heroFeather` 从 92% 起的那道底部羽化正好啃在轮胎下沿——实机截图里
+    /// 轮子像被切掉一半。1.22 在车图上下各留约 13pt，羽化只落在空白上。
     private var wideStage: some View {
         let carHeight = wideStageWidth / Self.heroImageAspect
         return VStack(spacing: 2) {
@@ -462,62 +560,15 @@ struct HomeView: View {
             VehicleHero(
                 size: carHeight,
                 badges: EmptyView(),
-                canvasRatio: 1.05
+                canvasRatio: 1.22
             )
-            quickControls(columns: 4, iconOnly: true, foreground: .white)
-                .frame(width: wideStageWidth * 0.86)
+            quickControls(columns: 4, iconOnly: true, foreground: .white, alwaysCollapsed: true)
+                .frame(width: wideStageWidth * 0.88)
                 .padding(.top, 2)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity)
         .frame(height: max(300, containerHeight - 150))
-    }
-
-    /// 最右竖导轨：一级导航（车辆 / 功能 / 记录 / 设置）。
-    ///
-    /// 展开后底部那条 Tab Bar 离手太远，横向又浪费一整个高度；
-    /// 竖导轨既省地方，也让「车辆」这一项有个明确的高亮位置。
-    /// 切换走 `pendingDeepLink`，和桌面快捷方式用的是同一条通道。
-    private var wideRail: some View {
-        VStack(spacing: 4) {
-            wideRailItem(icon: "car.fill", label: "车辆", active: true) {}
-            wideRailItem(icon: "square.grid.2x2.fill", label: "功能", active: false) {
-                store.pendingDeepLink = "features"
-            }
-            wideRailItem(icon: "list.bullet.rectangle.fill", label: "记录", active: false) {
-                store.pendingDeepLink = "services"
-            }
-            wideRailItem(icon: "gearshape.fill", label: "设置", active: false) {
-                // 设置页在别的 Tab 下也有一份；这里直接压进当前栈，
-                // 不去碰 `pendingDeepLink`——那条通道会被首页自己的
-                // `onChange` 抢先解释成「push 设置页」，和切 Tab 打架。
-                path.append(HomeRoute.settings)
-            }
-        }
-        .padding(5)
-        .background(.white.opacity(0.08), in: .capsule)
-        .overlay(Capsule().stroke(.white.opacity(0.10), lineWidth: 1))
-    }
-
-    private func wideRailItem(
-        icon: String,
-        label: String,
-        active: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: active ? .semibold : .regular))
-                .foregroundStyle(active ? Color.white : Color.white.opacity(0.55))
-                .frame(width: 40, height: 40)
-                .background(
-                    active ? Color.white.opacity(0.16) : Color.clear,
-                    in: .rect(cornerRadius: 12, style: .continuous)
-                )
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 
     /// 在不在充电。`1149` 偶尔不报，所以功率够大也算——不然插着枪却不显示卡片。
@@ -737,7 +788,7 @@ struct HomeView: View {
         return min(1.8, max(1.0, carHeight * 1.16 / max(1, heroSize)))
     }
 
-    /// 内置实车图的宽高比（1100×445）。`ChargingCable` 里也有一份，两边改图要一起动。
+    /// 内置实车图的宽高比（1100×445）。换图要一起改。
     private static let heroImageAspect: CGFloat = 1100.0 / 445.0
 
     /// 隐藏系统内联导航栏后,标题到状态栏的间距改由自己给,并按屏幕高度自适应:
@@ -1692,8 +1743,6 @@ private struct VehicleHero<Badge: View>: View {
         return state.chargeGunConnected == true || state.isCharging
     }
 
-    private var cableIsCharging: Bool { store.state?.isCharging == true }
-
     var body: some View {
         VStack(spacing: 10) {
             ZStack {
@@ -1893,12 +1942,6 @@ private struct VehicleHero<Badge: View>: View {
             // 再按 1.8 撑就是纯空白。1.05 是「车底刚好落在羽化起点上方」的下限。
             .frame(maxWidth: .infinity)
             .frame(height: size * canvasRatio)
-            // 充电线挂在**未缩放**的布局上，缩放系数在 `ChargingCable` 里自己乘。
-            .overlay {
-                if showsChargeCable {
-                    ChargingCable(charging: cableIsCharging)
-                }
-            }
             .animation(.smooth(duration: 0.45), value: showsChargeCable)
         } else if let composition = store.carComposition {
             // 三段是分开的：充电层夹在车身和充电口盖中间，充电中要逐帧换。
@@ -1963,133 +2006,6 @@ private struct VehicleHero<Badge: View>: View {
         Image(uiImage: image)
             .resizable()
             .scaledToFit()
-    }
-
-    /// 插枪时叠在实车图上的充电线。
-    ///
-    /// **3.46 重做：锚点与走向全对了一遍。** 3.45 的错位出在两处：
-    /// ① 锚点 (0.680, 0.408) 看着像充电口，其实是盖板**下方**的腰线起点——
-    ///    线顺着腰线滑下去，像没插上；② 把线往**右下**绕，方向反了。
-    ///
-    /// 这张左后 45° 图上的真实情况（网格图实测）。注意别被「车头朝左」骗了：
-    /// 车头朝左 = 我们看到的是**左侧身**，充电口（左后翼子板）正好在这面上：
-    /// - **充电口盖**：圆角方形，中心约 (752, 175)，归一化 **(0.684, 0.393)**。
-    /// - 盖板在轮拱最高点的**左前上方**，离后轮心（707, 350，半径 92）还有约 180px，
-    ///   **不在轮正上方**——线直接往下走根本不碰轮胎，不需要绕。
-    /// - 所以线从盖板出发，垂直向下略偏左，从轮拱前缘（x≈700）落到地面
-    ///   （接地线约 y=420），再贴地向左拖出画。
-    ///
-    /// **坐标换算**：实车图的布局 frame（宽铺满、高 1.8 倍）和它 scaledToFit
-    /// 后的内容矩形不是一回事，后者还要乘 `staticVehicle` 的缩放。
-    /// **换车图、改缩放、改宽高比，三处要一起对齐**，否则线会插到别的地方。
-    private struct ChargingCable: View {
-        /// 充电中（品牌绿）；插着枪没在充（中性灰、更淡）。
-        var charging: Bool
-
-        private static var portX: CGFloat { 0.684 }
-        private static var portY: CGFloat { 0.393 }
-        private static var imageAspect: CGFloat { 1100.0 / 445.0 }
-        private static var carScale: CGFloat { 0.76 }   // 与 VehicleHero.chargeCarScale 同步
-
-        /// 线宽。样图里那条线相对车宽不到 1%，但那样在手机上细到看不见，
-        /// 2.1pt 是「像一根真的充电线」又不抢车身的一档。
-        private static var cableWidth: CGFloat { 2.1 }
-
-        private var cableColor: Color {
-            charging ? LeapStyle.accent : LeapStyle.secondaryLabel.opacity(0.40)
-        }
-
-        var body: some View {
-            GeometryReader { proxy in
-                let w = proxy.size.width
-                let h = proxy.size.height
-                let carW = min(w, Self.imageAspect * h) * Self.carScale
-                let carH = carW / Self.imageAspect
-                let port = CGPoint(
-                    x: w / 2 + carW * (Self.portX - 0.5),
-                    y: h / 2 + carH * (Self.portY - 0.5)
-                )
-                // 接地线：车图内容的底边（轮胎接地线）。0.43 是图里 y≈420/445。
-                let groundY = h / 2 + carH * 0.43
-                let cable = cablePath(port: port, groundY: groundY, carW: carW, carH: carH)
-                // 末端渐隐区间（x 方向）：线从盖板往左拖，最后约 12% 车宽渐隐。
-                let fadeStart = port.x - carW * 0.40
-                let fadeEnd = port.x - carW * 0.28
-
-                ZStack {
-                    cable.stroke(
-                        cableColor,
-                        style: StrokeStyle(lineWidth: Self.cableWidth, lineCap: .round, lineJoin: .round)
-                    )
-                    // 插头：盖板上一颗小点，只有线宽的两倍。
-                    Circle()
-                        .fill(cableColor)
-                        .frame(width: Self.cableWidth * 2.1, height: Self.cableWidth * 2.1)
-                        .position(port)
-                }
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0),
-                            .init(color: .white, location: 1)
-                        ],
-                        startPoint: UnitPoint(x: fadeStart / w, y: 0.5),
-                        endPoint: UnitPoint(x: fadeEnd / w, y: 0.5)
-                    )
-                )
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-
-        /// 线形：从充电口盖**垂直向下** → 贴轮拱左前缘绕过轮胎 → 落地 → 向左拖出画。
-        ///
-        /// 这是唯一不穿模又像真线的走法。盖板 (752,175) 在轮心 (707,350) 的左前
-        /// 上方，垂下来约 90px 就会碰到轮拱；真实充电线也正是在这里顺势搭在轮拱
-        /// 弧面上滑到轮子前面的。所以让线沿轮拱外扩约 10px 的弧线走：
-        /// θ 从 -90°（轮顶）到 -180°（轮左），实测最小间距 10.1px（半径 92.4）。
-        ///
-        /// 每个控制点都用轮心/半径验过，采样 750 点最小距离 102.5（见 `docs`）。
-        private func cablePath(port: CGPoint, groundY: CGFloat, carW: CGFloat, carH: CGFloat) -> Path {
-            Path { p in
-                p.move(to: port)
-                // 垂直向下，出盖板。
-                p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.0095, y: port.y + carH * 0.090),
-                    control1: CGPoint(x: port.x - carW * 0.0022, y: port.y + carH * 0.034),
-                    control2: CGPoint(x: port.x - carW * 0.0058, y: port.y + carH * 0.065)
-                )
-                // 转到轮拱上沿，开始沿弧向左。
-                p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.0895, y: port.y + carH * 0.189),
-                    control1: CGPoint(x: port.x - carW * 0.0131, y: port.y + carH * 0.137),
-                    control2: CGPoint(x: port.x - carW * 0.0476, y: port.y + carH * 0.142)
-                )
-                // 沿轮拱左前缘下滑到轮子正左方。
-                p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.1367, y: port.y + carH * 0.394),
-                    control1: CGPoint(x: port.x - carW * 0.1131, y: port.y + carH * 0.218),
-                    control2: CGPoint(x: port.x - carW * 0.1313, y: port.y + carH * 0.304)
-                )
-                // 垂直落地。
-                p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.1385, y: groundY),
-                    control1: CGPoint(x: port.x - carW * 0.1385, y: port.y + carH * 0.438),
-                    control2: CGPoint(x: port.x - carW * 0.1394, y: port.y + carH * 0.495)
-                )
-                // 贴地向左拖出画（末端由 mask 渐隐），带轻微起伏。
-                p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.248, y: groundY + carH * 0.009),
-                    control1: CGPoint(x: port.x - carW * 0.175, y: groundY + carH * 0.010),
-                    control2: CGPoint(x: port.x - carW * 0.216, y: groundY)
-                )
-                p.addCurve(
-                    to: CGPoint(x: port.x - carW * 0.384, y: groundY + carH * 0.003),
-                    control1: CGPoint(x: port.x - carW * 0.302, y: groundY + carH * 0.012),
-                    control2: CGPoint(x: port.x - carW * 0.350, y: groundY - carH * 0.005)
-                )
-            }
-        }
     }
 
     /// 充电层。充电中是 14–18 帧的循环动画（充电线一段段亮起来），

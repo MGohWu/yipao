@@ -107,6 +107,12 @@ struct QuickControlBar: View {
     /// 前景色覆盖。展开态背景是深色天光，`LeapStyle.ink`（浅色模式下近黑）
     /// 在那上面看不见，由调用方传白色进来。
     var foreground: Color?
+    /// 永远只显示第一排，且不给「更多控制」入口。
+    ///
+    /// 展开态（Duo）的舞台高度只有 360 出头，第二排加那颗胶囊按钮会被屏幕直接切掉；
+    /// 那里的定位是「车下面一排快捷操作」，不是完整控制面板，更多的操作去功能页。
+    /// **不写 `expanded`**：这是布局约束，不是用户的偏好，不能污染竖屏的记忆值。
+    var alwaysCollapsed: Bool = false
     @State private var controls: [QuickControl]
     /// 展开状态记住：常用第二行的人不必每次进首页都点一下。默认展开。
     @AppStorage(Self.expandedKey) private var expanded = true
@@ -124,8 +130,10 @@ struct QuickControlBar: View {
         columns: Int = QuickControlBar.rowCapacity,
         iconOnly: Bool = false,
         chrome: Bool = true,
-        foreground: Color? = nil
+        foreground: Color? = nil,
+        alwaysCollapsed: Bool = false
     ) {
+        self.alwaysCollapsed = alwaysCollapsed
         self.collapseWhileCharging = collapseWhileCharging
         self.columns = columns
         self.iconOnly = iconOnly
@@ -194,7 +202,7 @@ struct QuickControlBar: View {
         let extraRows = stride(from: 0, to: rest.count, by: capacity).map {
             Array(rest[$0..<min($0 + capacity, rest.count)])
         }
-        let showExtraRows = overflow && expanded
+        let showExtraRows = overflow && expanded && !alwaysCollapsed
         let rowCount = 1 + (showExtraRows ? extraRows.count : 0)
 
         // 3.42 外层是特斯拉那条横向长条玻璃卡：全宽、大圆角，里面一排
@@ -216,7 +224,7 @@ struct QuickControlBar: View {
 
                 // chevron 不再挤在格子行尾：那里本来就只有 24pt，塞进去既不对称、
                 // 也让人以为它是第五个控制项。改成一条居中的小胶囊，写清「更多控制」。
-                if overflow { expandToggle }
+                if overflow, !alwaysCollapsed { expandToggle }
             }
         }
         .environment(\.quickControlIconOnly, iconOnly)
@@ -229,12 +237,13 @@ struct QuickControlBar: View {
         // 只在「充电状态翻转」那一下动，用户充电中手动展开、或者平时手动收起，
         // 都不会被反复压回去。
         .onChange(of: collapseWhileCharging) { _, charging in
+            guard !alwaysCollapsed else { return }
             withAnimation(.smooth(duration: 0.28)) { expanded = !charging }
         }
         // 冷启动就在充电：上面那个 onChange 等不到，这里补收一次。
         // 只做第一次，之后切 Tab 回来不再干预用户的手动展开。
         .onAppear {
-            guard !didSyncInitialCharging else { return }
+            guard !alwaysCollapsed, !didSyncInitialCharging else { return }
             didSyncInitialCharging = true
             if collapseWhileCharging, expanded {
                 withAnimation(.smooth(duration: 0.28)) { expanded = false }
