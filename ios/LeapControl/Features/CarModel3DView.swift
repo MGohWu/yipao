@@ -59,8 +59,19 @@ struct CarModel3DView: UIViewRepresentable {
         configuration.userContentController.addUserScript(bridge)
         // 渲染器自带手势，交给它处理；我们只在外面套 SwiftUI。
         configuration.allowsInlineMediaPlayback = true
+        // 转车时给一点触感：只观察拖动，不消费触摸（`cancelsTouchesInView = false`
+        // + 允许同时识别），OrbitControls 的转车照旧。
+        let spinPan = UIPanGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleSpinPan(_:))
+        )
+        spinPan.delegate = context.coordinator
+        spinPan.cancelsTouchesInView = false
+        spinPan.delaysTouchesBegan = false
+        spinPan.delaysTouchesEnded = false
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.addGestureRecognizer(spinPan)
         webView.uiDelegate = context.coordinator
         webView.navigationDelegate = context.coordinator
         webView.isOpaque = false
@@ -150,7 +161,8 @@ struct CarModel3DView: UIViewRepresentable {
     // 类不标 @MainActor 时，delegate 方法因 actor 隔离对不上被判「未实现」（nearly matches 警告），
     // 原生 prompt fallback 因此静默失效。WebView 本就活在主线程，这里补上隔离标注。
     @MainActor
-    final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler,
+        UIGestureRecognizerDelegate {
         weak var webView: WKWebView?
         var param: CarModelParam?
         var assetAlias: String?
@@ -165,6 +177,8 @@ struct CarModel3DView: UIViewRepresentable {
         private var isModelLoaded = false
         /// 只推变化，避免每次轮询都重放一遍动画。
         private var lastPushed: String?
+        /// 转车触感的锚点：上一次震过的手指位置（nil = 这一轮还没按下）。
+        var spinHapticAnchor: CGPoint?
         /// 首帧兜底：`newInit` 真正调下去之后，渲染器要么给首帧、要么报错——
         /// 两个都没等到就是回调丢了，退 2D。计时必须从 `onInitCalled` 起，
         /// 不能从视图创建起：视图可能被设置页盖着，布局没跑、模型压根还没开始起。
@@ -287,6 +301,41 @@ struct CarModel3DView: UIViewRepresentable {
             handleCallback(prompt, argument: defaultText)
             completionHandler(nil)
         }
+
+        /// 转车时的触感。
+        ///
+        /// 手指每滑过约 46pt 给一次 `light`：一段拖动下来大概 6~8 下，
+        /// 像车在转台上「格」着走，而不是一路嗡嗡震。不到这个距离（点一下、
+        /// 轻轻蹭两下）不震，免得手指路过车也算一次交互。
+        @objc func handleSpinPan(_ gesture: UIPanGestureRecognizer) {
+            // 手势回调本来就在主线程；这里显式声明一次，Swift 6 才不会因为
+            // UIKit 的 `@MainActor` 隔离把 `location(in:)` 判成跨线程。
+            MainActor.assumeIsolated {
+                switch gesture.state {
+                case .began:
+                    spinHapticAnchor = nil
+                case .changed:
+                    let point = gesture.location(in: gesture.view)
+                    guard let anchor = spinHapticAnchor else {
+                        spinHapticAnchor = point
+                        return
+                    }
+                    let dx = point.x - anchor.x
+                    let dy = point.y - anchor.y
+                    guard dx * dx + dy * dy >= 46 * 46 else { return }
+                    ControlHaptic.light()
+                    spinHapticAnchor = point
+                default:
+                    spinHapticAnchor = nil
+                }
+            }
+        }
+
+        /// 和渲染器自己的手势并存：我们只数距离，不抢触摸。
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool { true }
 
         /// 把车况映射成渲染器的命令数组。
         ///

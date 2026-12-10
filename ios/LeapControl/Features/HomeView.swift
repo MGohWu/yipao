@@ -439,6 +439,7 @@ struct HomeView: View {
         let finished = !isChargingNow
         let fraction = min(1, max(0, Double(soc) / Double(target)))
         return Button {
+            ControlHaptic.light()
             path.append(HomeRoute.charge)
         } label: {
             VStack(alignment: .leading, spacing: 7) {
@@ -534,7 +535,10 @@ struct HomeView: View {
         height: CGFloat,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button {
+            ControlHaptic.light()
+            action()
+        } label: {
             HStack(spacing: 9) {
                 Image(systemName: icon)
                     .font(.system(size: 15, weight: .medium))
@@ -616,7 +620,11 @@ struct HomeView: View {
         alert: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button {
+            // 清单是整块的纯文字行，手指按下去没有系统高亮可看；给一下轻震当「按到了」。
+            ControlHaptic.light()
+            action()
+        } label: {
             HStack(spacing: 12) {
                 // 参考图里行首是**圆角方框**描边，不是圆圈：方框更「列表」，
                 // 圆圈在六行里连起来像一排徽章。
@@ -698,6 +706,7 @@ struct HomeView: View {
     /// 「更多控制」那颗胶囊。两种形态同一颗（竖屏也只剩这一排四个圆钮）。
     private var moreControlsButton: some View {
         Button {
+            ControlHaptic.light()
             showAllControls = true
         } label: {
             Text("更多控制")
@@ -805,11 +814,14 @@ struct HomeView: View {
                 size: phoneHeroSize,
                 badges: EmptyView(),
                 canvasRatio: 1.36,
-                carBoost: 1.10,
+                // 2D 兜底也不放大：画布只有 271 宽，1.10 同样会溢出被 mask 切。
+                carBoost: 1,
                 prefers3D: true,
-                // 竖屏画布比展开态宽，11 那档车头会顶出画布（实机左侧保险杠被切）；
-                // 12 是把车往里收一档，仍然看得出车身线条。
-                threeDRadius: 12,
+                // 竖屏画布只有 271pt 宽（让掉侧栏那 72），12 那档车仍然偏近；
+                // 13 和展开态同一档，转到底也有余量。
+                threeDRadius: 13,
+                // 不再放大：271 的画布乘 1.22 会溢出屏幕，mask 顺手把车头切了。
+                threeDScale: 1,
                 spinnable: true
             )
 
@@ -836,7 +848,10 @@ struct HomeView: View {
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(.white)
                 Spacer()
-                Button { showAllControls = false } label: {
+                Button {
+                    ControlHaptic.light()
+                    showAllControls = false
+                } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(.white.opacity(0.7))
@@ -1525,10 +1540,19 @@ private struct VehicleHero<Badge: View>: View {
     /// 3D 资源没下全（`store.carModelRoot == nil`）或 WebGL 起不来时自动退回 2D。
     var prefers3D = false
 
-    /// 3D 相机距离。竖屏 11（渲染器默认 20 太远、车显得小），展开态传 13。
-    /// 展开态的画布只有 250pt 宽，车转 90° 时车身长度的投影会超出画布，
-    /// WebView 直接把车头切掉——录屏里那道竖直切线就是它。
+    /// 3D 相机距离。竖屏 13（渲染器默认 20 太远、车显得小），展开态传 13。
+    /// 画布只有 250~280pt 宽，车转 90° 时车身长度的投影会超出画布，
+    /// WebView 直接把车头切掉——录屏里那道竖直切线就是它。半径越大车越小、余量越多。
     var threeDRadius: Double = 11
+
+    /// 3D 画布的视觉放大。
+    ///
+    /// **3.62 起竖屏单独给 1.0。** 3D 画布宽就是列宽（竖屏只有 271pt，
+    /// 已经让掉 72pt 给右缘侧栏），1.22 硬放大后两侧各溢出 30pt；
+    /// 而 `heroFeather` 的 mask 按视图 bounds 裁，溢出那截直接被切掉——
+    /// 实机看到「车头（左前保险杠）齐刷刷少一块」就是这道 mask 切的，不是模型出界。
+    /// 展开态舞台宽 310 上下，1.22 只溢出 34pt 但画布本身留白够，仍保留原档。
+    var threeDScale: CGFloat = 1.22
 
     /// 没有 3D 模型时，2D 车图也接一个「转台」手势（只展开态）。
     ///
@@ -1541,6 +1565,8 @@ private struct VehicleHero<Badge: View>: View {
     /// 2D 车图的转角（度）。松手停住，不回正——用户拨到侧面就是想看侧面。
     @State private var spinAngle: Double = 0
     @State private var spinBase: Double = 0
+    /// 转台触感的刻度：每转 7° 震一下，和 3D 那条手势的手感对齐。
+    @State private var spinHapticStep = 0
 
     /// 3D 首帧出来之前先盖着占位图，避免露出一块空白的画布。
     @State private var is3DReady = false
@@ -1620,7 +1646,7 @@ private struct VehicleHero<Badge: View>: View {
                     // H5 是按「整页取景」渲的，车四周留了一圈空白——画布本身不能缩小
                     // （WebGL 会按新尺寸重排，车反而更小），所以把画布整体放大一点，
                     // 多出来的部分被卡片裁掉。1.16 是量出来的：再大车头会顶到卡片上沿。
-                    .scaleEffect(prefers3D ? 1.22 : 1.16)
+                    .scaleEffect(prefers3D ? threeDScale : 1.16)
                     .opacity(shows3D && is3DReady ? 1 : 0)
                     // 官方渲染器按「深色爱车页」调的光，转到背光面就黑成一团轮廓。
                     // 这里不做材质替换（会破坏车漆），只整体抬 9/255，把暗部细节找回来。
@@ -1721,6 +1747,11 @@ private struct VehicleHero<Badge: View>: View {
                 guard abs(value.translation.width) >= abs(value.translation.height) else { return }
                 let delta = Double(value.translation.width) / 6
                 spinAngle = min(26, max(-26, spinBase + delta))
+                let step = Int(spinAngle / 7)
+                if step != spinHapticStep {
+                    spinHapticStep = step
+                    ControlHaptic.light()
+                }
             }
             .onEnded { _ in
                 spinBase = spinAngle
