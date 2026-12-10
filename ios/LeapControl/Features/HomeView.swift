@@ -174,8 +174,14 @@ struct HomeView: View {
         return min(400, max(240, base * 0.41))
     }
 
-    /// 右侧导轨让位：导轨胶囊 44 + 右页边距 8。
-    private var wideTrailingGutter: CGFloat { 52 }
+    /// 右侧让位宽度。
+    ///
+    /// **系统自己在右缘长了一条竖导航。** iOS 26 的 `TabView` 在 regular 宽度下
+    /// 不再用底部 tab bar，而是浮一条玻璃胶囊贴在右缘（实机截图里那四个
+    /// 车 / 功能 / 记录 / 设置 就是它）。3.57 又手写了一条五个入口的导轨，
+    /// 于是右缘并排两条——一条比另一条高，看着像画重影。
+    /// 这里只留出让位宽度（72 = 导轨 56 + 两侧留白），不再自绘。
+    private var wideTrailingGutter: CGFloat { 72 }
 
     /// 车那块舞台的可用宽度：窗口减两侧页边距（各 20）、左栏、两条 16pt 间距、导轨。
     private var wideStageWidth: CGFloat {
@@ -206,7 +212,10 @@ struct HomeView: View {
             HStack(alignment: .top, spacing: 16) {
                 wideSidePanel
                 wideStage
-                wideRail
+                // 右缘给系统侧栏留一条真空档。舞台本身是 `maxWidth: .infinity`，
+                // 不显式占位的话它会一路铺到屏幕边，车下的圆钮就钻到玻璃胶囊底下。
+                Color.clear
+                    .frame(width: wideTrailingGutter)
             }
         }
         .sheet(isPresented: $showAllControls) { wideControlSheet }
@@ -634,9 +643,13 @@ struct HomeView: View {
 
     /// 中间舞台：车居中，车下一排圆形快捷钮，再往下一颗「更多控制」。
     ///
-    /// **画布比例 1.18。** 1.05 时车图几乎顶满画布，`heroFeather` 从 92% 起的
-    /// 底部羽化正好啃在轮胎下沿（实机轮子像被切掉一半）；1.18 只留一点点余量，
-    /// 车不至于缩成配角。
+    /// **车是 3D 的，手指按住能转**（`prefers3D`）：这一屏是横着的大画布，
+    /// 静态 2D 图放在中间就是一张贴纸；能转起来才像在看自己那台车——
+    /// 想确认后翼子板有没有划痕、充电口在哪一侧，转半圈就看到了。
+    /// 3D 资源缺失或 WebGL 起不来时自动退回内置实车图。
+    ///
+    /// **画布比例 1.42。** 3D 模型是按「整页取景」渲的，车四周自带一圈留白；
+    /// 1.18 那点高度会把放大的画布上下切掉，车轮正好落在切线上。
     private var wideStage: some View {
         let carHeight = wideStageWidth / Self.heroImageAspect
         return VStack(spacing: 0) {
@@ -645,11 +658,10 @@ struct HomeView: View {
             VehicleHero(
                 size: carHeight,
                 badges: EmptyView(),
-                canvasRatio: 1.18,
-                carBoost: 1.04,
-                // 展开态的车可以拖着摆位置（参考界面里车是「可以挪」的主体，
-                // 左栏一长，车老在正中就显得偏下）。竖屏不动。
-                draggable: true
+                canvasRatio: 1.42,
+                carBoost: 1.10,
+                prefers3D: true,
+                spinnable: true
             )
 
             quickControls(
@@ -681,43 +693,6 @@ struct HomeView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: max(300, containerHeight - 120))
-    }
-
-    /// 最右导轨：一颗浮动胶囊，五个一级入口。
-    ///
-    /// 3.56 曾把它删掉（当时以为是和系统侧栏重了），3.57 按参考图放回来：
-    /// 实机里那条本来就是它自己，横屏下系统并不会另出侧栏。
-    private var wideRail: some View {
-        VStack(spacing: 2) {
-            wideRailItem("car.fill", active: true) { }
-            wideRailItem("square.grid.2x2.fill", active: false) { }
-            wideRailItem("fan.fill", active: store.climateOn) {
-                path.append(HomeRoute.climate)
-            }
-            wideRailItem("list.bullet.rectangle.fill", active: false) {
-                path.append(HomeRoute.trips)
-            }
-            wideRailItem("gearshape.fill", active: false) {
-                path.append(HomeRoute.settings)
-            }
-        }
-        .padding(5)
-        .background(.white.opacity(0.10), in: .capsule)
-        .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 1))
-        .frame(width: 44)
-        .frame(maxHeight: .infinity, alignment: .center)
-    }
-
-    private func wideRailItem(_ icon: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(active ? Color.white : Color.white.opacity(0.55))
-                .frame(width: 32, height: 32)
-                .background(active ? Color.white.opacity(0.16) : Color.clear, in: .circle)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
     }
 
     /// 「更多控制」弹层：展开态车下只放得下四个，剩下的在这里。
@@ -1880,11 +1855,27 @@ private struct VehicleHero<Badge: View>: View {
     /// 「车占主视觉」的量感，同时 8% 的出血落在 16pt 页边距与 18pt 栏距里，不会压到按钮。
     var carBoost: CGFloat = 1
 
-    /// 车能不能用手指拖着走。
+    /// 默认就以 3D 车模示人，手指可以直接转着看。
     ///
-    /// 只在展开态打开：那里车是一整块舞台的主角，左栏一长，车老钉在正中就偏下；
-    /// 竖屏的构图是紧的（车下面就是卡片），拖了反而会把卡片压住，所以不接手势。
-    var draggable = false
+    /// 只在展开态打开。那里车是一整块舞台的主角，屏幕又横又大，静态 2D 图
+    /// 撑不起「这是你的车」的感觉；手指按住左右拖能转着看车头/车侧/车尾，
+    /// 是这一屏最该有的交互。竖屏不动——那里 2D 图跟状态卡绑在一起，
+    /// 起 3D 会拖慢首屏，也抢走上下滑动的纵向手势。
+    ///
+    /// 3D 资源没下全（`store.carModelRoot == nil`）或 WebGL 起不来时自动退回 2D。
+    var prefers3D = false
+
+    /// 没有 3D 模型时，2D 车图也接一个「转台」手势（只展开态）。
+    ///
+    /// C10、S01 这些车型在 `carpicture/3d/key` 里 `modelType != 3`，官方只给分层贴图，
+    /// 没有可转的模型。展开态那么大一块舞台，车钉死在一个角度实在憋屈，
+    /// 就用透视旋转做个近似：手指左右拖，车绕竖直轴转 ±26°，配合极轻的位移和明暗，
+    /// 看起来像在转台上被拨了一下。有真 3D 时这条路不生效（由渲染器接管）。
+    var spinnable = false
+
+    /// 2D 车图的转角（度）。松手停住，不回正——用户拨到侧面就是想看侧面。
+    @State private var spinAngle: Double = 0
+    @State private var spinBase: Double = 0
 
     /// 3D 首帧出来之前先盖着占位图，避免露出一块空白的画布。
     @State private var is3DReady = false
@@ -1904,11 +1895,6 @@ private struct VehicleHero<Badge: View>: View {
     /// 入场起点：画布外右侧。900pt 保证从 375pt 的小屏到 650pt 的 Duo 内屏，
     /// 起始都完全在场外（小屏上多滑的距离换来的是更快的表观车速，方向一致）。
     private static var entranceDistance: CGFloat { 900 }
-
-    /// 拖动后的位移（相对落位）。`dragBase` 是上一次松手时记住的位置，
-    /// 所以可以连着拖、松手不回弹。
-    @State private var dragOffset: CGSize = .zero
-    @State private var dragBase: CGSize = .zero
 
     /// 开着的门/窗/尾门——也是「值得切 3D」的判据。
     ///
@@ -1931,7 +1917,7 @@ private struct VehicleHero<Badge: View>: View {
     }
 
     /// 有门窗开着才亮 3D；全关着回到 2D。3D 没就绪/渲不出来时永远 2D。
-    private var shows3D: Bool { openFocusPart != nil }
+    private var shows3D: Bool { prefers3D || openFocusPart != nil }
 
     /// 要不要在实车图上画充电线：枪插着就画——充电中、充完没拔、预约等待都是。
     /// 判据兜底用 `isCharging`：充电中枪必然插着，即使这台车不报枪连接位。
@@ -1964,11 +1950,11 @@ private struct VehicleHero<Badge: View>: View {
                     //
                     // 1.35 不够：模型转到某些角度（车头朝下那侧）下沿会顶出画布被切掉。
                     // 多出来的高度是从上下两个 Spacer 里拿的，卡片位置不受影响。
-                    .frame(height: size * 1.62)
+                    .frame(height: size * (prefers3D ? 1.95 : 1.62))
                     // H5 是按「整页取景」渲的，车四周留了一圈空白——画布本身不能缩小
                     // （WebGL 会按新尺寸重排，车反而更小），所以把画布整体放大一点，
                     // 多出来的部分被卡片裁掉。1.16 是量出来的：再大车头会顶到卡片上沿。
-                    .scaleEffect(1.16)
+                    .scaleEffect(prefers3D ? 1.34 : 1.16)
                     .opacity(shows3D && is3DReady ? 1 : 0)
                     // 2D 形态下这层在底下藏着但还活着：不关手势的话，
                     // 手指划过 2D 车图会转那台看不见的 3D，等真切过去时角度已经飞了。
@@ -1981,6 +1967,19 @@ private struct VehicleHero<Badge: View>: View {
                 // 它就是最终画面，而不是留一块空白。门窗开着且 3D 就绪时才让位。
                 staticVehicle
                     .opacity(shows3D && is3DReady ? 0 : 1)
+                    // 2D 车型的「转台」：绕竖直轴透视旋转。0.62 的透视值让远端
+                    // 收得明显一点，像真的转过去，而不是整张图被压扁。
+                    .rotation3DEffect(
+                        .degrees(spinAngle),
+                        axis: (x: 0, y: 1, z: 0),
+                        anchor: .center,
+                        perspective: 0.62
+                    )
+                    // 转到侧面时整辆车会略暗一点（背光面转过来），极轻，只为去掉「纸片」感。
+                    .brightness(abs(spinAngle) / 26 * 0.035)
+                    // 转角带来的横向位移：车头转向哪边，车就跟着往那边偏一点点。
+                    .offset(x: CGFloat(sin(spinAngle * .pi / 180)) * size * 0.10)
+                    .gesture(heroSpin, including: spinEnabled ? .all : .none)
                     // 视觉放大放在整块 2D 车图上（含充电线、含实车图/分层图/剪影三条分支）：
                     // 展开态左栏宽度就是车的上限，靠这一档把量感撑起来，且三条回退分支
                     // 大小一致，开门切图层时不会突然胀一圈。
@@ -1992,14 +1991,9 @@ private struct VehicleHero<Badge: View>: View {
             // 驶入动画挂在 offset 上：offset 不改布局 frame，heroFeather 的 mask
             // 仍按原 bounds 裁剪——场外那部分天然被裁掉，车是「从画布右缘探进
             // 来」，不是整辆悬在页面外等出发。
-            .offset(
-                x: heroArrived ? dragOffset.width : Self.entranceDistance,
-                y: heroArrived ? dragOffset.height : 0
-            )
-            // 拖动：范围按车图自身尺寸夹住（横向半个车身、纵向三分之一），
-            // 免得一把把车拖到左栏或控制条底下。3D 形态下不接——那层自己要用
-            // 手指转模型，两套手势会打架。
-            .gesture(heroDrag, including: draggable && !shows3D ? .all : .none)
+            .offset(x: heroArrived ? 0 : Self.entranceDistance)
+            // 3D 形态下的旋转手势由渲染器（Three.js 的 OrbitControls）自己接管，
+            // 这里**不能**再叠一层 DragGesture——会把它的拖转吞掉，车就只剩平移。
             // 速度线挂在 overlay 上、不随 offset 走：车驶入时它们在画布右缘陪跑，
             // 车到位后原地渐隐、向右飘出——像被甩在车后。
             .overlay(alignment: .trailing) { speedLines }
@@ -2049,20 +2043,27 @@ private struct VehicleHero<Badge: View>: View {
         .padding(.bottom, 2)
     }
 
-    /// 拖车。落位后才有意义（入场那 0.65 秒里不接），松手记住新位置。
-    private var heroDrag: some Gesture {
+    /// 2D 转台手势。横向位移每 6pt 转 1°，夹在 ±26°：
+    /// 再大就开始露馅——分层贴图是按固定视角画的，转到 ±30° 以上车身比例会明显走样。
+    /// 明显是竖着划的（纵向位移大于横向）就不接管，把手势让回给页面滚动。
+    private var heroSpin: some Gesture {
         DragGesture(minimumDistance: 4)
             .onChanged { value in
-                let limitX = max(28, size * 0.55)
-                let limitY = max(20, size * 0.30)
-                dragOffset = CGSize(
-                    width: min(limitX, max(-limitX, dragBase.width + value.translation.width)),
-                    height: min(limitY, max(-limitY, dragBase.height + value.translation.height))
-                )
+                guard abs(value.translation.width) >= abs(value.translation.height) else { return }
+                let delta = Double(value.translation.width) / 6
+                spinAngle = min(26, max(-26, spinBase + delta))
             }
             .onEnded { _ in
-                dragBase = dragOffset
+                spinBase = spinAngle
             }
+    }
+
+    /// 转台只在不走真 3D 的时候接：真 3D 有自己的 OrbitControls，
+    /// 两条手势叠在一起会互相抢。判据看**有没有 3D 资源**而不是「3D 好了没」——
+    /// 否则资源正在加载的那半秒里，2D 图被拨歪了，3D 一出来又回正，像闪了一下。
+    private var spinEnabled: Bool {
+        guard spinnable else { return false }
+        return store.carModelRoot == nil || store.carModel?.modelParam == nil || is3DFailed
     }
 
     /// 车到位前，画布右缘陪跑的三条速度线。全部中性色：纯动效，不带任何状态语义。
@@ -2089,11 +2090,14 @@ private struct VehicleHero<Badge: View>: View {
     /// 80% 的起点会把车轮下沿一起啃掉，车看起来像悬浮。现在只软化最底那 8%，
     /// 3D 放大 1.16 后车轮落在 0.75~0.88，正好在起点之上。
     private var heroFeather: some View {
-        LinearGradient(
+        // 展开态 3D 常显：画布比 2D 那套高，车轮落在 0.8~0.9，底部起点推到 0.96，
+        // 只软化最底 4%。竖屏维持 0.92（2D 图占画布 86%，起点低了会啃轮子）。
+        let bottom = prefers3D ? 0.96 : 0.92
+        return LinearGradient(
             stops: [
                 .init(color: .clear, location: 0),
                 .init(color: .white, location: 0.06),
-                .init(color: .white, location: 0.92),
+                .init(color: .white, location: bottom),
                 .init(color: .clear, location: 1)
             ],
             startPoint: .top,
