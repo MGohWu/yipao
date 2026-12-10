@@ -285,7 +285,7 @@ struct HomeView: View {
                                     endPoint: .trailing
                                 )
                             )
-                            .frame(width: max(3, proxy.size.width * socFraction))
+                            .frame(width: max(3, proxy.size.width * wideSocFraction))
                     }
                 }
                 .frame(width: 104, height: 3)
@@ -295,8 +295,8 @@ struct HomeView: View {
         }
     }
 
-    /// 电量比例 0~1。
-    private var socFraction: CGFloat {
+    /// 电量比例 0~1（展开态的续航条 / 电池用；竖屏另有一套 `socFraction`）。
+    private var wideSocFraction: CGFloat {
         CGFloat(min(100, max(0, state?.soc ?? 0))) / 100
     }
 
@@ -309,7 +309,7 @@ struct HomeView: View {
                     .frame(width: 34, height: 16)
                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .fill(.white.opacity(0.82))
-                    .frame(width: max(2, 30 * socFraction), height: 12)
+                    .frame(width: max(2, 30 * wideSocFraction), height: 12)
                     .padding(.leading, 2)
             }
             Text(state?.soc.map { "\($0)%" } ?? "--")
