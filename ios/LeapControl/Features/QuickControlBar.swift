@@ -113,6 +113,11 @@ struct QuickControlBar: View {
     /// 那里的定位是「车下面一排快捷操作」，不是完整控制面板，更多的操作去功能页。
     /// **不写 `expanded`**：这是布局约束，不是用户的偏好，不能污染竖屏的记忆值。
     var alwaysCollapsed: Bool = false
+    /// 纯图标形态下，每颗图标外面套一圈深色圆底。
+    ///
+    /// 小米汽车 Duo 版车下那排是「实心圆 + 白图标」，不是裸图标——裸图标在
+    /// 大面积天光上会散、也没有按压面积的暗示。竖屏仍走裸图标（那排本来就有文字）。
+    var circleChrome: Bool = false
     @State private var controls: [QuickControl]
     /// 展开状态记住：常用第二行的人不必每次进首页都点一下。默认展开。
     @AppStorage(Self.expandedKey) private var expanded = true
@@ -131,8 +136,10 @@ struct QuickControlBar: View {
         iconOnly: Bool = false,
         chrome: Bool = true,
         foreground: Color? = nil,
-        alwaysCollapsed: Bool = false
+        alwaysCollapsed: Bool = false,
+        circleChrome: Bool = false
     ) {
+        self.circleChrome = circleChrome
         self.alwaysCollapsed = alwaysCollapsed
         self.collapseWhileCharging = collapseWhileCharging
         self.columns = columns
@@ -149,8 +156,11 @@ struct QuickControlBar: View {
     /// 实际每行容量。传进来的 `columns` 兜个底，别让 0 或负数把布局算崩。
     private var capacity: Int { max(1, columns) }
 
-    /// 一行的高度。纯图标排没有文字那一行，收一到 46。
-    private var rowHeight: CGFloat { iconOnly ? 46 : Self.rowHeight }
+    /// 一行的高度。纯图标排没有文字那一行，收一到 46；套圆底时是圆的直径。
+    private var rowHeight: CGFloat {
+        if iconOnly { return circleChrome ? 52 : 46 }
+        return Self.rowHeight
+    }
 
     /// 套不套外层玻璃卡。展开态的图标排要「浮在天光上」，不要再加一层底板。
     @ViewBuilder
@@ -229,6 +239,7 @@ struct QuickControlBar: View {
         }
         .environment(\.quickControlIconOnly, iconOnly)
         .environment(\.quickControlForeground, foreground)
+        .environment(\.quickControlCircleChrome, circleChrome && iconOnly)
         .commandBusy(store.isSendingCommand)
         // 充电时收起第二排（充电卡占了一大块，圆钮少一排，状态卡才不至于被顶出首屏），
         // 不充电时恢复展开。**两个方向都要走**：只收不放的话，拔了枪第二排还藏着，
@@ -475,6 +486,7 @@ struct QuickControlButton: View {
 
     @Environment(\.quickControlIconOnly) private var iconOnly
     @Environment(\.quickControlForeground) private var foregroundOverride
+    @Environment(\.quickControlCircleChrome) private var circleChrome
 
     /// 每按一次加一，喂给 `.symbolEffect(.bounce)`。用计数而不是 Bool：
     /// Bool 从 false 翻到 true 之后，第二次按就没有「变化」可触发了。
@@ -502,6 +514,40 @@ struct QuickControlButton: View {
     /// 图标与相邻文字同字重、同一套视觉语言）。
     private static var glyphSize: CGFloat { 24 }
 
+    /// 图标本体。裸图标 / 圆底图标两种形态，其余（着色、弹跳、替换过渡）共用。
+    @ViewBuilder
+    private var iconGlyph: some View {
+        if circleChrome {
+            ZStack {
+                Circle()
+                    .fill(highlighted ? LeapStyle.accent.opacity(0.92) : (foregroundOverride?.opacity(0.12) ?? Color.black.opacity(0.06)))
+                    .overlay(
+                        Circle().stroke(
+                            highlighted ? .clear : (foregroundOverride?.opacity(0.10) ?? Color.clear),
+                            lineWidth: 1
+                        )
+                    )
+                Image(systemName: systemImage)
+                    .font(.system(size: 21, weight: .regular))
+                    .symbolRenderingMode(.monochrome)
+                    .foregroundStyle(highlighted ? Color.white : glyphColor)
+                    .symbolEffect(.bounce, value: taps)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .frame(width: 52, height: 52)
+        } else {
+            Image(systemName: systemImage)
+                .font(.system(size: iconOnly ? 22 : Self.glyphSize, weight: .regular))
+                // 单色渲染：`hierarchical` 会给实心符号叠好几层灰阶，一排
+                // 混在一起显得脏；特斯拉那排也是单色。
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(glyphColor)
+                .symbolEffect(.bounce, value: taps)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(height: iconOnly ? 26 : 28)
+        }
+    }
+
     var body: some View {
         Button {
             taps += 1
@@ -513,15 +559,7 @@ struct QuickControlButton: View {
             // 图标在上、名称在下，全部居中。整格 62pt（≥44pt 触控下限）。
             // 间距 7pt：5pt 时图标和文字挤成一体，看着硬；留一点空气才「有呼吸」。
             VStack(spacing: 7) {
-                Image(systemName: systemImage)
-                    .font(.system(size: iconOnly ? 22 : Self.glyphSize, weight: .regular))
-                    // 单色渲染：`hierarchical` 会给实心符号叠好几层灰阶，一排
-                    // 混在一起显得脏；特斯拉那排也是单色。
-                    .symbolRenderingMode(.monochrome)
-                    .foregroundStyle(glyphColor)
-                    .symbolEffect(.bounce, value: taps)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(height: iconOnly ? 26 : 28)
+                iconGlyph
 
                 if !iconOnly {
                     Text(title)
@@ -579,6 +617,11 @@ private struct QuickControlIconOnlyKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+/// 纯图标形态下要不要套一圈圆底（展开态那排）。
+private struct QuickControlCircleChromeKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 /// 前景色覆盖。展开态背景是深色天光，墨色在那上面看不见。
 private struct QuickControlForegroundKey: EnvironmentKey {
     static let defaultValue: Color? = nil
@@ -593,5 +636,10 @@ extension EnvironmentValues {
     var quickControlForeground: Color? {
         get { self[QuickControlForegroundKey.self] }
         set { self[QuickControlForegroundKey.self] = newValue }
+    }
+
+    var quickControlCircleChrome: Bool {
+        get { self[QuickControlCircleChromeKey.self] }
+        set { self[QuickControlCircleChromeKey.self] = newValue }
     }
 }

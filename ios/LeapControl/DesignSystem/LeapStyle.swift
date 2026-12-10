@@ -171,46 +171,95 @@ struct LeapBackground: View {
 ///
 /// 只给 `isWideLayout` 用，竖屏仍是 `LeapBackground`（跟随系统明暗）。
 struct WideStageBackground: View {
+    /// 星星的位置是写死的伪随机（不用随机数）：每次重建视图都是同一片天空，
+    /// 切页面回来星星不会「跳」一遍。x/y 都是画布的比例值。
+    private static let stars: [(x: CGFloat, y: CGFloat, r: CGFloat, o: Double)] = [
+        (0.06, 0.08, 0.9, 0.55), (0.13, 0.19, 0.7, 0.35), (0.21, 0.05, 1.1, 0.6),
+        (0.28, 0.14, 0.6, 0.3), (0.35, 0.09, 0.8, 0.45), (0.42, 0.21, 1.0, 0.5),
+        (0.49, 0.04, 0.7, 0.35), (0.56, 0.13, 0.9, 0.55), (0.63, 0.07, 0.6, 0.3),
+        (0.71, 0.17, 1.2, 0.62), (0.78, 0.05, 0.8, 0.4), (0.85, 0.12, 0.7, 0.35),
+        (0.92, 0.09, 1.0, 0.5), (0.97, 0.20, 0.6, 0.3), (0.10, 0.30, 0.7, 0.28),
+        (0.24, 0.34, 0.9, 0.36), (0.38, 0.28, 0.6, 0.24), (0.52, 0.33, 1.1, 0.4),
+        (0.66, 0.27, 0.7, 0.28), (0.80, 0.31, 0.9, 0.34), (0.90, 0.36, 0.6, 0.22),
+        (0.16, 0.42, 0.8, 0.26), (0.45, 0.44, 0.7, 0.2), (0.74, 0.41, 0.8, 0.24),
+        (0.03, 0.22, 0.6, 0.3), (0.59, 0.22, 0.6, 0.22), (0.87, 0.25, 0.7, 0.26)
+    ]
+
     var body: some View {
         GeometryReader { proxy in
             let h = proxy.size.height
             let w = proxy.size.width
             ZStack {
+                // 从上往下的天光：深夜蓝 → 紫 → 地平线暖橙 → 地面近黑。
+                // 3.57 照小米汽车 Duo 版那套重调：原来太「蓝」，中间缺一段紫红，
+                // 地平线也不够暖，车看起来是浮在蓝色背景上，不像停在黄昏里。
                 LinearGradient(
                     stops: [
-                        .init(color: Color(red: 0.34, green: 0.38, blue: 0.70), location: 0.00),
-                        .init(color: Color(red: 0.19, green: 0.29, blue: 0.66), location: 0.30),
-                        .init(color: Color(red: 0.10, green: 0.20, blue: 0.53), location: 0.66),
-                        .init(color: Color(red: 0.06, green: 0.11, blue: 0.30), location: 1.00)
+                        .init(color: Color(red: 0.043, green: 0.055, blue: 0.145), location: 0.00),
+                        .init(color: Color(red: 0.098, green: 0.090, blue: 0.235), location: 0.26),
+                        .init(color: Color(red: 0.235, green: 0.180, blue: 0.310), location: 0.44),
+                        .init(color: Color(red: 0.545, green: 0.310, blue: 0.270), location: 0.518),
+                        .init(color: Color(red: 0.180, green: 0.130, blue: 0.165), location: 0.560),
+                        .init(color: Color(red: 0.070, green: 0.065, blue: 0.110), location: 0.78),
+                        .init(color: Color(red: 0.035, green: 0.033, blue: 0.062), location: 1.00)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
 
-                // 右下方一团暖光：落日。压在车后面，让车头一侧亮起来。
+                // 星星只落在天光段（地平线以上），到了暖橙那一段就淡没了。
+                Canvas { context, size in
+                    for star in Self.stars {
+                        let rect = CGRect(
+                            x: star.x * size.width,
+                            y: star.y * size.height,
+                            width: star.r * 2,
+                            height: star.r * 2
+                        )
+                        context.fill(
+                            Path(ellipseIn: rect),
+                            with: .color(.white.opacity(star.o * 0.85))
+                        )
+                    }
+                }
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .white, location: 0),
+                            .init(color: .white, location: 0.36),
+                            .init(color: .clear, location: 0.50)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .allowsHitTesting(false)
+
+                // 地平线那一道暖光：落日压在地平线上，比原来那团径向光更「平」，
+                // 车底才有承接。
                 RadialGradient(
-                    colors: [Color(red: 0.98, green: 0.70, blue: 0.54).opacity(0.50), .clear],
-                    center: .init(x: 0.74, y: 0.72),
-                    startRadius: 4,
-                    endRadius: max(w, h) * 0.42
+                    colors: [Color(red: 1.0, green: 0.72, blue: 0.48).opacity(0.55), .clear],
+                    center: .init(x: 0.60, y: 0.53),
+                    startRadius: 2,
+                    endRadius: max(w, h) * 0.46
                 )
 
-                // 地平线：一条极窄的亮带，落在车底那一线。
+                // 地平线亮带：一条极窄极亮的横带，落在车底那一线。
                 LinearGradient(
-                    colors: [.clear, Color.white.opacity(0.22), .clear],
+                    colors: [.clear, Color(red: 1.0, green: 0.85, blue: 0.66).opacity(0.35), .clear],
                     startPoint: .top,
                     endPoint: .bottom
                 )
-                .frame(height: max(40, h * 0.08))
-                .blur(radius: 12)
-                .position(x: w * 0.58, y: h * 0.70)
+                .frame(height: max(26, h * 0.05))
+                .blur(radius: 14)
+                .position(x: w * 0.6, y: h * 0.52)
 
                 // 四周压暗，视线收到中间。
                 RadialGradient(
-                    colors: [.clear, Color.black.opacity(0.28)],
+                    colors: [.clear, Color.black.opacity(0.34)],
                     center: .center,
-                    startRadius: min(w, h) * 0.30,
-                    endRadius: max(w, h) * 0.78
+                    startRadius: min(w, h) * 0.28,
+                    endRadius: max(w, h) * 0.80
                 )
             }
         }
