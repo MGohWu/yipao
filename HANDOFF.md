@@ -1,6 +1,6 @@
 # 交接说明（HANDOFF）
 
-> 最后更新：2026-12-11 17:55／代码 **3.64**（行程/充电电量改用 jiulipu 口径）。**已出 `iphoneos27.2` 包**（run `48473881567`）。3.61 按竖屏实拍修遮挡（run `48470486335`）。3.63 主屏两排控制常显（已出包）。给「换一台电脑继续」或「隔几天回来」的自己看。
+> 最后更新：2026-12-11 18:40／代码 **3.65**（冷启动不再「先闪照片再出 3D」）。**已出 `iphoneos27.2` 包**（run `48761224318`）。给「换一台电脑继续」或「隔几天回来」的自己看。
 > 代码、文档、产物全在 GitHub，**不依赖任何一台本地机器**；本地只有对话记录。
 >
 > **2026-12-11 本机复核：** 3.51–3.63 那一串都是在云电脑上做的。这次回到本机，按 3.63 的源码重校了一遍正文——
@@ -11,8 +11,8 @@
 | 项 | 值 |
 | --- | --- |
 | 应用名 | Leap跑（`CFBundleDisplayName`，App 与小组件同名） |
-| 当前版本 | `MARKETING_VERSION = 3.64`（见 `ios/project.yml`） |
-| 最新产物 | **3.64**：`DTSDKName = iphoneos27.2`（run `48757656975`），3,279,573 字节，未签名 |
+| 当前版本 | `MARKETING_VERSION = 3.65`（见 `ios/project.yml`） |
+| 最新产物 | **3.65**：`DTSDKName = iphoneos27.2`、`DTXcode 2720`（run `48761224318`），3,289,696 字节，未签名 |
 | 仓库 | https://github.com/MGohWu/yipao （public，GPL-3.0，三端源码） |
 | Bundle ID | `app.silver9175.tomato8924` / `.widget` / `.tests` |
 | App Group | `group.ab6938971b3fa793.1`（**运行时解析**，见第五节第 1 条） |
@@ -242,6 +242,35 @@ tools/                   构建 / 推送辅助脚本（见下）
 入口清单、右栏车居中可转、右缘让位给系统竖导轨），3.63 把同一套 UI 也搬回了竖屏。
 细节看第六节的 3.50–3.63。
 
+### 8. 冷启动的车图交接（3.65）
+
+**症状**：每次打开 App 都先闪一下，然后才是 3D 模型。
+
+**三层原因，缺一条都会闪**：
+
+1. **占位一直是 2D**。`staticVehicle` 无论 3D 能不能用都先亮着，3D 首帧到了才交叉淡入——
+   实车照片和 WebGL 渲染完全是两种画风，对换那一下就是「闪」。
+2. **3D 来得太晚**。`loadCarModel()` 排在 `validateSession` → `refresh` 之后，还要请求
+   `carpicture/3d/key`；WebView 往往在开屏一两秒后才挂上。
+   → `Core/CarModelCache.swift` 按 VIN 存一份解析好的描述，`startLoggedInSession` 里
+   **同步**恢复（只在资源包已在盘上时），WebView 第一帧就开始加载。
+3. **就绪报早了**。`CarModel3DView` 原来「把 blendIntoBackground 排上 JS」就算首帧，
+   而那次 `PMREMGenerator.fromScene` 烘环境贴图要一两百毫秒，这期间画布还带着
+   渲染器自带的底色，图层一亮就是白闪。→ 改成等 `evaluateJavaScript` 的完成回调。
+
+**现在的行为**（`VehicleHero`）：
+
+- `expects3D`：`prefers3D` 且 `carModel.has3DPackages`（缓存同步就有）。2D 车型不受影响。
+- 3D 车开幕时 `showsPlaceholder == false`——舞台先空着，光池与落影还在（`heroGlow` 是
+  `.background`，不跟着 offset 走）。模型到了直接驶入（入场动画也等 `entranceReady`）。
+- 兜底两档：2.5s 还没拿到资源目录 → 照片上台；目录有了却一直不出首帧 → 再等 3.5s 强上。
+  **照片一旦上台就 `placeholderLatched` 锁住**，中途确认是 3D 车也不抽走（否则变成
+  「照片一亮一灭」）。
+- 就绪交接 0.3s（原来是 `withAnimation(.easeOut(0.35))` 写在 3D 视图的 onReady 里）。
+
+**验收**：冷启动应该看到——空舞台（有光池）→ 车驶入。如果还是先出照片，看
+`store.carModel` 是否在首页首帧前就恢复了（`startLoggedInSession` 的同步段）。
+
 ### 7. 记录的电量口径（3.64，照 jiulipu 搬过来的）
 
 **行程**：耗电 = 标准续航（CLTC/WLTC 3257/3260）差 × 系数。
@@ -308,6 +337,7 @@ tools/                   构建 / 推送辅助脚本（见下）
 | 3.60 | **主屏与展开态统一成一套 UI**（用户：「那把主屏的 UI 和风格也改成展开后那种显示方式吧」「主屏和展开后的风格 UI 都要一致」）：竖屏不再另起一套，改成同一套组件的单列堆叠——表头（车名 + 车况图标 + 续航大数字 / 电量细条 / 电池）、两张 1.51:1 读数卡（插枪换充电卡）、充电\|空调功能条、3D 车 + 4 颗圆钮 + 「更多控制」、六行入口清单；背景两形态共用 `StageBackground`（原 `WideStageBackground` 改名，竖屏也从白底改黄昏）；`stageTopBar` / `rangeBlock` / `assistCard` / `menuCard` / `menuRow` 全部参数化（`compact`），删掉 `dashboardHeader` / `statusGrid` / `statusCard` / `meterRow` / `rangeReadout` / `chargeCardBlock` / `compactHeader` 等 **581 行**旧竖屏代码；清单补「车门车窗」（展开态原先根本点不到），5 行→6 行、行高按六等分；「更多控制」弹层提到两形态共用；竖屏也默认 3D 可转（`threeDRadius: 11`）。**已出 27.2 包**（run `48469348732`，第 1 批 4 分钟命中） |
 | 3.61 | **照 3.60 竖屏实拍修遮挡**：① Duo 内屏竖拿（约 375×500pt）宽度仍算 regular，iOS 26 的 `TabView` 把 tab bar 换成**右缘玻璃胶囊**，车右侧和最右那颗空调圆钮被压在底下——新增 `phoneSidebarGutter`（regular 时 72），竖屏内容整体让位；② 系统状态栏也在右上角，「390 km」跟 12:12 / 环形电量叠在一起——表头 `trailing` 让 78，续航条 76→70、藏掉电池图形；③ 车头被画布左缘切（画布硬放大 1.22 + `threeDRadius: 11` 太近）：改 12，`phoneHeroSize` / `phoneMetricCardHeight` 改按「扣掉侧栏让位」的可用宽算；④ 底部留 8pt 缝，别让「更多控制」压在悬浮 tab bar 下。**已出 27.2 包**（run `48470486335`，第 1 批 4 分钟命中） |
 | 3.62 | **车头被切 + 触觉反馈**：① 3.61 的车头切不是模型出界，是 `.scaleEffect(1.22)` 放大后超出画布，被 `heroFeather` 的 mask 按 bounds 裁掉——竖屏画布只有 271pt（让掉 72 给侧栏），1.22 两侧各溢 30，而 mask 只认视图 bounds。新增 `VehicleHero.threeDScale`（展开态 1.22 保留，竖屏传 1.0），`threeDRadius` 12→13，2D 兜底 `carBoost` 1.10→1；② 触觉反馈铺开：清单六行 / 充电｜空调功能条 / 充电卡 / 「更多控制」/ 弹层关闭都加 `ControlHaptic.light()`；3D 车拖动加一个只观察不消费的 `UIPanGestureRecognizer`（`cancelsTouchesInView = false` + 允许同时识别），每滑 46pt 震一下；2D 转台每 7° 震一下。**已出 27.2 包**（run `48472324388`，第 1 批 3 分钟命中） |
+| 3.65 | **冷启动不再「先闪一张 2D 照片再出来 3D」**：`Core/CarModelCache` 把车模型描述按 VIN 缓存，启动第一帧就能挂 WebView（不用等三次网络往返）；3D 就绪改成等抠背景脚本真正跑完再报；`VehicleHero` 在 3D 车型开幕时不摆照片，舞台先空着、模型到了直接驶入，照片只在 2.5s / 6s 两档兜底时上台。详见第五节第 8 条 |
 | 3.64 | **行程/充电电量改用 jiulipu 口径**：新增 `Core/RecordEnergyPolicy.swift`——行程耗电 = 标准续航差 × 系数（禁用动态续航，护栏：续航没降/掉幅>里程×3+5km/续航<20km 一律不出数），充电电量 = 梯形积分 + 空窗补估（>10min 不桥接）+ SOC 口径复算，>10% 偏差与<60% 覆盖率在界面标「估算/口径差」。详见第五节第 7 条 |
 | 3.63 | **主屏两排控制常显**（用户：「解锁上锁那两排想显示完全，直接不用拖动，往上调整位置」）：`QuickControlBar` 新增 `alwaysExpanded`（常显、不给收起入口）和 `limitRows`（竖屏只渲染两排，第 9 项起进「更多控制」弹层）；竖屏改 `alwaysExpanded: true` + `maxRows: 2`，`phoneHeroSize` 改成**按高度驱动**——先扣掉表头 52 / 读数卡 / 功能条 / 两排圆钮（52×2+8）/ 更多控制，剩下的才给车（画布 `size × 1.95`），车高随窗口自适应；控制区 `padding.top` 2→0、更多控制 10→8 整体上提；8 项以内不再显示「更多控制」胶囊。**已出 27.2 包**（run `48473881567`） |
 ## 七、已知问题（重要，别重复踩）
