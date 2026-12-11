@@ -35,7 +35,7 @@ struct CarModelCacheTests {
     func roundTripWithoutOptionals() {
         let model = CarModel(
             modelType: 3, modelVersion: "", srcKey: "k1", h5Key: "k2",
-            modelParam: CarModelParam(carType: "B10", year: 2025, carTypeCode: "b10")
+            modelParam: CarModelParam(carType: "B10", year: 2025, carTypeCode: "b10", colorCode: 0)
         )
         CarModelCache.save(model, vin: vin)
         let back = CarModelCache.load(vin: vin)
