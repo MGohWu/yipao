@@ -365,7 +365,15 @@ final class VehicleStore {
         // 整段不跑——不在这里读齐绑定/证书，willRestoreState 恢复的连接就会被当成
         // 过期连接拆掉，感应解锁死在「拉起了但没人接」。这些都是同步钥匙串读取；
         // central 的恢复回调要等 main queue 下一跳，此刻读完刚好赶在它前面。
+        // 车模型描述也要在第一帧之前认下来。
+        //
+        // `session` 是 init 里同步从钥匙串读出来的（见上面那段注释），所以 RootView
+        // 的**第一帧**就是首页——而 `bootstrap()` / `startLoggedInSession()` 都排在
+        // 那一帧之后。放到那边去恢复，首页首帧时 `carModel` 还是 nil，判断不出这是台
+        // 3D 车，只能先亮 2D 占位照片（用户看到的就是「先闪一下照片」）。
+        // 这里只读一个 JSON，同步做完没有负担；叠图那步太重，留给后台的 `loadCarModel`。
         if !demo {
+            restoreCachedCarModel(composeLayers: false)
             refreshBluetoothRuntime()
             observeProtectedDataUnlock()
         }
@@ -583,18 +591,23 @@ final class VehicleStore {
     /// 只在「资源包已经在盘上」时才用：资源没下全的话，提前挂 WebView 也只会 404。
     /// 缓存里的参数可能比接口旧（换了车漆之类），`loadCarModel()` 拉到新的会覆盖；
     /// 那种情况这一版渲的是上一版颜色，下次启动就是对的——比每次开屏都闪一张照片强。
-    private func restoreCachedCarModel() {
-        guard carModelRoot == nil, !isDemo else { return }
+    private func restoreCachedCarModel(composeLayers: Bool = true) {
+        guard carModelRoot == nil, !isDemo, showCarModel else { return }
         let vin = session.selectedVin
-        guard CarModelAssets.isReady(vin: vin), let cached = CarModelCache.load(vin: vin),
-              cached.has3DPackages
-        else { return }
+        guard let cached = CarModelCache.load(vin: vin) else { return }
+        guard cached.has3DPackages, CarModelAssets.isReady(vin: vin) else {
+            // 2D 车型（或 3D 资源还没下全）：只把描述认下来。
+            // 首页靠它**立刻**知道「这台车不走 3D」，不用为了一个布尔值再等一次网络。
+            carModel = cached
+            return
+        }
         let root = CarModelAssets.directory(vin: vin)
         // 别名要在设 root 之前推出来：root 一变 3D 视图就重建并立刻 newInit（同 `loadCarModel`）。
         carAssetAlias = CarModelAssets.assetAlias(in: root, carTypeCode: cached.modelParam?.carTypeCode ?? "")
         carModel = cached
         carModelRoot = root
-        adoptLayers(in: root)
+        // init 里不叠图：读七八张 1125×525 的 PNG 会拖慢首帧，`loadCarModel` 随后会补上。
+        if composeLayers { adoptLayers(in: root) }
     }
 
     /// 拉车模型。两条路：3D 车（modelType 3）下模型 + 渲染器两个包走 WebGL；

@@ -684,7 +684,9 @@ struct HomeView: View {
                 canvasRatio: 1.36,
                 carBoost: 1.10,
                 prefers3D: true,
-                threeDRadius: 13,
+                // 3.65：车再放大一点点。半径是相机距离，车的大小大致和它成反比——
+                // 13→12.5 约 +4%，画布内留白还够，转到底不会顶到边。
+                threeDRadius: 12.5,
                 spinnable: true
             )
 
@@ -842,9 +844,9 @@ struct HomeView: View {
                 // 2D 兜底也不放大：画布只有 271 宽，1.10 同样会溢出被 mask 切。
                 carBoost: 1,
                 prefers3D: true,
-                // 竖屏画布只有 271pt 宽（让掉侧栏那 72），12 那档车仍然偏近；
-                // 13 和展开态同一档，转到底也有余量。
-                threeDRadius: 13,
+                // 竖屏画布只有 271pt 宽（让掉侧栏那 72），12 那档车偏近、转到底容易顶边；
+                // 3.65 从 13 收到 12.5（+4%），和展开态同一档，余量还够。
+                threeDRadius: 12.5,
                 // 不再放大：271 的画布乘 1.22 会溢出屏幕，mask 顺手把车头切了。
                 threeDScale: 1,
                 spinnable: true
@@ -1655,15 +1657,20 @@ private struct VehicleHero<Badge: View>: View {
     /// 有门窗开着才亮 3D；全关着回到 2D。3D 没就绪/渲不出来时永远 2D。
     private var shows3D: Bool { prefers3D || openFocusPart != nil }
 
-    /// 这台车是不是真有 3D 模型。
+    /// 这台车到底走不走 3D。三态，不是 `Bool`——**「还不知道」和「不是」必须分开**。
     ///
-    /// `prefers3D` 只是「这个布局想要 3D」，C10 这类只有分层贴图的车型根本没有可转的
-    /// 模型——它们不该跟着一起等。判据看 `carModel.has3DPackages`，它在冷启动时
-    /// 由 `CarModelCache` 同步补上，所以第一帧就知道，不用等接口。
-    private var expects3D: Bool {
-        guard prefers3D, !is3DFailed else { return false }
-        if is3DReady { return true }
-        return store.carModel?.has3DPackages == true
+    /// `prefers3D` 只是「这个布局想要 3D」；C10 那类只有分层贴图的车型没有可转的模型，
+    /// 它们不该跟着一起等。判据是 `carModel.has3DPackages`，正常情况下由
+    /// `CarModelCache` 在 `VehicleStore.init` 里同步补上，首页首帧就知道。
+    /// 但缓存可能是空的（刚装完、换了账号、Caches 被系统清了），这时是「不知道」：
+    /// 先按会等处理，等接口回来再分——按「不是 3D」处理的话，又会先亮一下照片。
+    private enum ModelKind { case none, unknown, threeD }
+
+    private var modelKind: ModelKind {
+        guard prefers3D, !is3DFailed else { return .none }
+        if is3DReady { return .threeD }
+        guard let model = store.carModel else { return .unknown }
+        return model.has3DPackages ? .threeD : .none
     }
 
     /// 2D 占位要不要亮。
@@ -1681,10 +1688,19 @@ private struct VehicleHero<Badge: View>: View {
         // 3D 好了就让位，不管照片之前亮没亮过。
         if is3DReady { return false }
         if placeholderLatched { return true }
-        guard expects3D else { return true }
-        // 目录在、加载中：这个节骨眼上亮照片，等模型来了又是一次「一亮一灭」。
-        if store.carModelRoot != nil, !placeholderForced { return false }
-        return placeholderDue || placeholderForced
+        switch modelKind {
+        case .none:
+            // 2D 车型 / 3D 挂了：照片就是主画面，立刻亮。
+            return true
+        case .unknown:
+            // 还没认出车型：先别亮。接口回来最多一两秒——是 3D 车就继续等模型，
+            // 是 2D 车切换成 `.none` 照片马上上台。真等不到就看兜底计时。
+            return placeholderDue
+        case .threeD:
+            // 目录在、加载中：这个节骨眼上亮照片，等模型来了又是一次「一亮一灭」。
+            if store.carModelRoot != nil, !placeholderForced { return false }
+            return placeholderDue || placeholderForced
+        }
     }
 
     /// 第一位能上台的车出现了没有。入场动画等它，免得对着空画布先演一遍驶入。
