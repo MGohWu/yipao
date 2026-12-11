@@ -275,20 +275,26 @@ struct CarModel3DView: UIViewRepresentable {
             }
             if name == "onFirstFrame" || name == "onFullCarLoaded" {
                 // 场景这时才建好，抠背景要等到这一刻。
-                // onFullCarLoaded 时高精模型换过一轮，环境贴图要重烘一次。
-                blendIntoBackground()
+                // onFullCarLoaded 时高精模型换过一轮，环境贴图要再重烘一次。
                 firstFrameWatchdog?.cancel()
                 // 首帧一张、高精模型换上来后再一张，给桌面卡片用。
                 // 放在 `guard` 前面：`onFullCarLoaded` 时 isModelLoaded 已经是 true，
                 // 写在后面就只有首帧那张低精模型会被截走。
                 scheduleSnapshot()
-                guard !isModelLoaded else { return }
+                let alreadyLoaded = isModelLoaded
                 isModelLoaded = true
-                onReady()
-                replayLastState()
-                // 冷启动就有门开着：focusPart 在模型加载前就到了，
-                // focus(on:) 那时会因为没加载完而按下不表，这里补转。
-                applyFocusIfPossible()
+                // **要等抠图真的跑完再报就绪。** 原来是「把 JS 排上去就算首帧到了」，
+                // 而 `PMREMGenerator.fromScene` 烘环境贴图要占掉一两百毫秒，
+                // 这段时间画布还带着渲染器自带的底色。图层在这时淡入，
+                // 屏幕上就是「亮闪一下，然后才是车」。
+                blendIntoBackground { [weak self] in
+                    guard let self, !alreadyLoaded else { return }
+                    self.onReady()
+                    self.replayLastState()
+                    // 冷启动就有门开着：focusPart 在模型加载前就到了，
+                    // focus(on:) 那时会因为没加载完而按下不表，这里补转。
+                    self.applyFocusIfPossible()
+                }
             }
         }
 
@@ -405,7 +411,8 @@ struct CarModel3DView: UIViewRepresentable {
         /// 但天空盒不能直接删——车漆的高光和镀铬件的反射全来自它。所以先把当前场景
         /// 烘成一张环境贴图挂到 `scene.environment`，再隐藏天空盒和地面：
         /// 反射还在，背景透出我们自己的界面。
-        private func blendIntoBackground() {
+        /// `completion` 在脚本**真正执行完**之后回调，见 `onFirstFrame` 那段的说明。
+        private func blendIntoBackground(completion: (() -> Void)? = nil) {
             let script = """
             (function () {
               var v = window.viewer;
@@ -425,7 +432,12 @@ struct CarModel3DView: UIViewRepresentable {
               return 'blended';
             })();
             """
-            webView?.evaluateJavaScript(script)
+            guard let webView else { completion?(); return }
+            guard let completion else {
+                webView.evaluateJavaScript(script)
+                return
+            }
+            webView.evaluateJavaScript(script) { _, _ in completion() }
         }
 
         /// 场景一建好就抠背景，别等首帧。

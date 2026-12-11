@@ -548,6 +548,10 @@ final class VehicleStore {
         // 上次缓存的车图先同步顶上，首页就不会先闪剪影再换图。
         if showCarModel {
             carImage = CarImageCache.cached(vin: session.selectedVin)
+            // 3D 车型：描述也按缓存先挂上，WebView 在第一帧就能开始加载。
+            // 不走这一步的话要等 `validateSession` → `refresh` → `loadCarModel` 三次往返，
+            // 首页只能先摆一张 2D 照片顶着，等模型好了再换——那一下就是「闪一下」。
+            restoreCachedCarModel()
         }
         // 开 App 先探一次登录态：被挤下线后车况仍能刷出来，只有主动探控车 token 才发现。
         // 失效就直接回登录页，不再往下拉车况和轮询。
@@ -574,6 +578,25 @@ final class VehicleStore {
         await startLoggedInSession()
     }
 
+    /// 按本地缓存把 3D 模型直接挂上，不等网络。
+    ///
+    /// 只在「资源包已经在盘上」时才用：资源没下全的话，提前挂 WebView 也只会 404。
+    /// 缓存里的参数可能比接口旧（换了车漆之类），`loadCarModel()` 拉到新的会覆盖；
+    /// 那种情况这一版渲的是上一版颜色，下次启动就是对的——比每次开屏都闪一张照片强。
+    private func restoreCachedCarModel() {
+        guard carModelRoot == nil, !isDemo else { return }
+        let vin = session.selectedVin
+        guard CarModelAssets.isReady(vin: vin), let cached = CarModelCache.load(vin: vin),
+              cached.has3DPackages
+        else { return }
+        let root = CarModelAssets.directory(vin: vin)
+        // 别名要在设 root 之前推出来：root 一变 3D 视图就重建并立刻 newInit（同 `loadCarModel`）。
+        carAssetAlias = CarModelAssets.assetAlias(in: root, carTypeCode: cached.modelParam?.carTypeCode ?? "")
+        carModel = cached
+        carModelRoot = root
+        adoptLayers(in: root)
+    }
+
     /// 拉车模型。两条路：3D 车（modelType 3）下模型 + 渲染器两个包走 WebGL；
     /// 其余车型下的是一套分层贴图，按车况叠出官方那张会动的车图。
     /// 两条都走不通就留着剪影。
@@ -588,6 +611,7 @@ final class VehicleStore {
             guard showCarModel else { return }
             let vin = session.selectedVin
             carModel = model
+            CarModelCache.save(model, vin: vin)
 
             if model.has3DPackages, let param = model.modelParam {
                 if CarModelAssets.isReady(vin: vin) {

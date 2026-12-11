@@ -1599,10 +1599,24 @@ private struct VehicleHero<Badge: View>: View {
     /// 转台触感的刻度：每转 7° 震一下，和 3D 那条手势的手感对齐。
     @State private var spinHapticStep = 0
 
-    /// 3D 首帧出来之前先盖着占位图，避免露出一块空白的画布。
+    /// 3D **首帧渲染完、背景也抠干净了**没有。
+    ///
+    /// 注意不是「首帧一出来就算」：渲染器建好场景后还要跑一次
+    /// `blendIntoBackground` 把自带的雪地和底色清掉，那之前画布是不透明的。
+    /// 在那时报就绪，图层一亮出来就是白闪一下（渲染器那边已经改成等融合完成）。
     @State private var is3DReady = false
     /// 3D 渲不出来（车型资源不全、WebGL 挂了）就别再试，安心用 2D。
     @State private var is3DFailed = false
+    /// 3D 迟迟不就绪时，2D 占位照片最多等多久再上台。
+    @State private var placeholderDue = false
+    /// 照片已经上过台就锁住。中途「确认是 3D 车了」不能把它抽走——
+    /// 那会变成「照片闪一下消失，再干等模型」，比原来的闪还难看。
+    @State private var placeholderLatched = false
+    /// 3D 目录在、却一直不出首帧时的强上开关。渲染器自己的超时是 10~15 秒，
+    /// 不能让人对着空画布等那么久。
+    @State private var placeholderForced = false
+    /// 入场动画是否已经播过。就绪是异步来的，`onChange` 可能连响几次。
+    @State private var entrancePlayed = false
 
     /// 车是否已驶入画面。冷启动和「展开折叠屏」各播一次：车从画布右缘驶入、
     /// 轻微过冲刹停——正好落进原地等着的那两坨落影里（影子不跟车走，见 heroGlow）。
@@ -1640,6 +1654,47 @@ private struct VehicleHero<Badge: View>: View {
 
     /// 有门窗开着才亮 3D；全关着回到 2D。3D 没就绪/渲不出来时永远 2D。
     private var shows3D: Bool { prefers3D || openFocusPart != nil }
+
+    /// 这台车是不是真有 3D 模型。
+    ///
+    /// `prefers3D` 只是「这个布局想要 3D」，C10 这类只有分层贴图的车型根本没有可转的
+    /// 模型——它们不该跟着一起等。判据看 `carModel.has3DPackages`，它在冷启动时
+    /// 由 `CarModelCache` 同步补上，所以第一帧就知道，不用等接口。
+    private var expects3D: Bool {
+        guard prefers3D, !is3DFailed else { return false }
+        if is3DReady { return true }
+        return store.carModel?.has3DPackages == true
+    }
+
+    /// 2D 占位要不要亮。
+    ///
+    /// **3D 车在开幕那一刻不摆照片。** 原来是「照片先上台，模型好了再换掉」，
+    /// 两次冷启动都是先闪一张实车照片再出来模型——两层完全是两种画风，
+    /// 换的那一下就是用户说的「闪一下」。现在舞台先空着（光池和落影还在，
+    /// 不显得空），3D 一到直接驶入。
+    ///
+    /// 兜底分两档，都是为了「别让首页空着」：
+    /// - 2.5 秒还没拿到模型目录（网络慢、首次安装要解包）→ `placeholderDue` 放照片；
+    /// - 目录拿到了、WebView 却一直不出首帧（渲染器挂了但它自己的超时要 10~15 秒）
+    ///   → 再等 3.5 秒 `placeholderForced` 强上照片。
+    private var showsPlaceholder: Bool {
+        // 3D 好了就让位，不管照片之前亮没亮过。
+        if is3DReady { return false }
+        if placeholderLatched { return true }
+        guard expects3D else { return true }
+        // 目录在、加载中：这个节骨眼上亮照片，等模型来了又是一次「一亮一灭」。
+        if store.carModelRoot != nil, !placeholderForced { return false }
+        return placeholderDue || placeholderForced
+    }
+
+    /// 第一位能上台的车出现了没有。入场动画等它，免得对着空画布先演一遍驶入。
+    private var entranceReady: Bool { is3DReady || showsPlaceholder }
+
+    /// 第一档兜底：还没拿到模型目录时的等待。
+    private static var placeholderGraceMs: Int { 2500 }
+
+    /// 第二档兜底：目录在、却一直不出首帧时的追加等待。
+    private static var placeholderHardGraceMs: Int { 3500 }
 
     /// 要不要在实车图上画充电线：枪插着就画——充电中、充完没拔、预约等待都是。
     /// 判据兜底用 `isCharging`：充电中枪必然插着，即使这台车不报枪连接位。
@@ -1692,7 +1747,7 @@ private struct VehicleHero<Badge: View>: View {
                 // 占位一直垫在底下：3D 渲不出来时（车型没适配、WebGL 挂了）
                 // 它就是最终画面，而不是留一块空白。门窗开着且 3D 就绪时才让位。
                 staticVehicle
-                    .opacity(shows3D && is3DReady ? 0 : 1)
+                    .opacity(showsPlaceholder ? 1 : 0)
                     // 2D 车型的「转台」：绕竖直轴透视旋转。0.62 的透视值让远端
                     // 收得明显一点，像真的转过去，而不是整张图被压扁。
                     .rotation3DEffect(
@@ -1714,6 +1769,9 @@ private struct VehicleHero<Badge: View>: View {
             // 门窗一开一关在 2D/3D 之间切换：两层交叉淡入淡出，
             // 别让哪一帧两层都半透明叠出「两辆车」。
             .animation(.smooth(duration: 0.45), value: shows3D)
+            // 就绪那一下的交接：0.3 秒，比原来的 0.35 略快一点——
+            // 空舞台上要的是「车到位」，不是「一层图淡进来」。
+            .animation(.easeOut(duration: 0.30), value: is3DReady)
             // 驶入动画挂在 offset 上：offset 不改布局 frame，heroFeather 的 mask
             // 仍按原 bounds 裁剪——场外那部分天然被裁掉，车是「从画布右缘探进
             // 来」，不是整辆悬在页面外等出发。
@@ -1740,12 +1798,40 @@ private struct VehicleHero<Badge: View>: View {
                 is3DFailed = false
             }
             // 开屏：每次冷启动播一次。纯视觉，0.65 秒，不挡任何交互。
+            //
+            // **等第一位能上台的车。** 3D 车开幕时舞台是空的（见 `showsPlaceholder`），
+            // 车驶入必须等模型真的出来，否则 0.65 秒的驶入演给一块空画布看，
+            // 车是「突然出现」而不是「开进来」的。
             .onAppear {
                 if reduceMotion {
+                    // 关动效时没有驶入，只有「在场」一个状态。
                     heroArrived = true
+                    entrancePlayed = true
+                    placeholderLatched = showsPlaceholder
+                } else if entranceReady {
+                    playEntrance()
                 } else {
-                    withAnimation(Self.entranceSpring) { heroArrived = true }
+                    placeholderLatched = showsPlaceholder
                 }
+            }
+            .onChange(of: entranceReady) { _, ready in
+                guard ready else { return }
+                playEntrance()
+            }
+            // 照片一旦上台就锁住，之后「确认是 3D 车」也不能把它撤走。
+            .onChange(of: showsPlaceholder) { _, shown in
+                if shown { placeholderLatched = true }
+            }
+            // 兜底：3D 一直不来就把照片亮出来，别让首页空着。
+            // 2D 车型这条计时器空转，`showsPlaceholder` 那边本来就直接返回 true。
+            .task {
+                try? await Task.sleep(for: .milliseconds(Self.placeholderGraceMs))
+                guard !is3DReady else { return }
+                placeholderDue = true
+                // 目录已经有了、却迟迟不出首帧（渲染器那边卡住）：再等一档就强上照片。
+                try? await Task.sleep(for: .milliseconds(Self.placeholderHardGraceMs))
+                guard !is3DReady else { return }
+                placeholderForced = true
             }
             .onChange(of: hSizeClass) { old, new in
                 // 小屏 → 大屏（展开）：车重新驶入一次——展开是「换了一块画布」，
@@ -1767,6 +1853,13 @@ private struct VehicleHero<Badge: View>: View {
         .frame(maxWidth: .infinity)
         .padding(.top, 2)
         .padding(.bottom, 2)
+    }
+
+    /// 车驶入。只播一次：就绪是异步来的，`onChange` 可能连响几次。
+    private func playEntrance() {
+        guard !entrancePlayed else { return }
+        entrancePlayed = true
+        withAnimation(Self.entranceSpring) { heroArrived = true }
     }
 
     /// 2D 转台手势。横向位移每 6pt 转 1°，夹在 ±26°：

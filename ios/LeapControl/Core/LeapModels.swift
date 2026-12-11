@@ -1896,6 +1896,19 @@ struct CarModelParam: Sendable, Equatable {
     /// 不传的话渲染器默认按右舵拼路径，国内车全都会 404，然后卡在「加载颜色信息」那步。
     var rudder: Int
 
+    /// 直接从字段构造。`init?(raw:)` 会把成员初始化器挤掉，而本地缓存回来的是
+    /// 拆好的字段（见 `CarModelCache`），再从 JSON 绕一圈只会多一层出错的机会。
+    init(carType: String, year: Int, carTypeCode: String, colorCode: Int,
+         roofColorCode: Int? = nil, seat: Int? = nil, rudder: Int = 0) {
+        self.carType = carType
+        self.year = year
+        self.carTypeCode = carTypeCode
+        self.colorCode = colorCode
+        self.roofColorCode = roofColorCode
+        self.seat = seat
+        self.rudder = rudder
+    }
+
     init?(raw: JSONValue?) {
         guard let raw, let carType = raw["carType"]?.stringValue, !carType.isEmpty else { return nil }
         self.carType = carType
