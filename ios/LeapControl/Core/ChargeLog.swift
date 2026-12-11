@@ -37,6 +37,20 @@ struct ChargeRecord: Codable, Identifiable, Hashable, Sendable {
     /// 云端那条记录的主键。有了它，重复同步就是幂等的；`!= nil` 也等于「这次充电有官方数据」。
     var officialKey: String?
 
+    // MARK: - 电量口径（3.64）
+    //
+    // 照 `jiulipuSource` 的关键决策 #3/#4：主口径是「V×I 梯形积分 + 空窗补估」，
+    // SOC 差只作兜底；两条独立估计的分歧本身是证据，>10% 要标出来，不静默取一个。
+
+    /// 功率梯形积分出来的电量（只算有采样的连续段）。
+    var integratedEnergyKwh: Double?
+    /// 断网空窗按 SOC 差补出来的电量（单列，便于说清「多少是估的」）。
+    var gapEnergyKwh: Double?
+    /// 积分覆盖的时长占会话时长的比例（0~1）。
+    var integrationCoverage: Double?
+    /// 积分与 SOC 两条口径的偏差比例（|积分−SOC|/SOC）。
+    var energyDivergence: Double?
+
     /// 这一段有没有官方结算数据。
     var isOfficial: Bool { officialKey != nil }
 
@@ -53,7 +67,11 @@ struct ChargeRecord: Codable, Identifiable, Hashable, Sendable {
         coordinate: CLLocationCoordinate2D? = nil,
         place: String? = nil,
         isReconstructed: Bool = false,
-        officialKey: String? = nil
+        officialKey: String? = nil,
+        integratedEnergyKwh: Double? = nil,
+        gapEnergyKwh: Double? = nil,
+        integrationCoverage: Double? = nil,
+        energyDivergence: Double? = nil
     ) {
         self.id = id
         self.vin = vin
@@ -69,6 +87,10 @@ struct ChargeRecord: Codable, Identifiable, Hashable, Sendable {
         self.place = place
         self.isReconstructed = isReconstructed
         self.officialKey = officialKey
+        self.integratedEnergyKwh = integratedEnergyKwh
+        self.gapEnergyKwh = gapEnergyKwh
+        self.integrationCoverage = integrationCoverage
+        self.energyDivergence = energyDivergence
     }
 
     var coordinate: CLLocationCoordinate2D? {
@@ -89,6 +111,37 @@ struct ChargeRecord: Codable, Identifiable, Hashable, Sendable {
     var averagePowerKw: Double? {
         guard !isReconstructed, let energyKwh, duration >= 300 else { return nil }
         return energyKwh / (duration / 3600)
+    }
+
+    /// 这个度数能不能当账用。
+    ///
+    /// 官方结算的当然能；本机积分则要看两件事——采样有没有覆盖住整场（<60% 就只是半段），
+    /// 以及两条口径有没有打起来（>10% 说明至少一条有问题）。不可靠不代表不显示，
+    /// 界面要标出来，让用户知道该不该拿它对账。
+    var energyIsReliable: Bool {
+        if isOfficial { return true }
+        if isReconstructed { return false }
+        if let coverage = integrationCoverage, coverage < 0.6 { return false }
+        if let divergence = energyDivergence, divergence > ChargeEnergyPolicy.divergenceWarning {
+            return false
+        }
+        return true
+    }
+
+    /// 度数是怎么来的。折算值不许冒充实测。
+    var energySourceText: String? {
+        guard let energyKwh else { return nil }
+        if isOfficial { return "官方结算" }
+        if isReconstructed {
+            return energyKwh > 0 ? "电量差估算" : nil
+        }
+        if let gap = gapEnergyKwh, gap > 0.05 {
+            return String(format: "功率积分 + 空窗补估 %.1f kWh", gap)
+        }
+        if let coverage = integrationCoverage, coverage < 0.6 {
+            return String(format: "功率积分（采样覆盖 %.0f%%）", coverage * 100)
+        }
+        return "功率积分"
     }
 
     var dayStart: Date {
@@ -196,6 +249,10 @@ struct ChargeTracker {
 
     private var idleTicks = 0
     private var energyKwh: Double = 0
+    /// 功率采样缓冲，封口时交给 `ChargeEnergyPolicy` 做梯形积分 + 空窗补估。
+    /// 60 秒节流：一次慢充 8 小时也就 480 个点，JSON 里放得下，换来的曲线也够判断。
+    private var samples: [ChargeEnergyPolicy.Sample] = []
+    private static let sampleInterval: TimeInterval = 60
     private var maxPowerKw: Double = 0
     /// 有没有真的拿到过功率。没拿到过就别宣称自己积分出了能量。
     private var sawPower = false
@@ -313,6 +370,7 @@ struct ChargeTracker {
         maxPowerKw = 0
         sawPower = false
         idleTicks = 0
+        samples = [ChargeEnergyPolicy.Sample(at: origin.at, powerKw: nil, soc: origin.soc)]
     }
 
     private mutating func update(_ charge: inout ChargeRecord, with sample: Sample) {
@@ -333,6 +391,11 @@ struct ChargeTracker {
             charge.latitude = coordinate.latitude
             charge.longitude = coordinate.longitude
         }
+        if samples.isEmpty || sample.at.timeIntervalSince(samples[samples.count - 1].at) >= Self.sampleInterval {
+            samples.append(ChargeEnergyPolicy.Sample(at: sample.at,
+                                                     powerKw: isFlowing(sample) ? sample.powerKW : nil,
+                                                     soc: sample.soc))
+        }
         idleTicks = isAlive(sample) ? 0 : idleTicks + 1
     }
 
@@ -343,7 +406,24 @@ struct ChargeTracker {
     ) -> ChargeRecord? {
         charge.endAt = max(charge.startAt, date)
 
-        var energy: Double? = sawPower ? energyKwh : nil
+        // 封口前补最后一个采样点：不补的话末段要么被丢掉，要么按上一帧的功率外推。
+        if let lastSample = samples.last, charge.endAt.timeIntervalSince(lastSample.at) >= 30 {
+            samples.append(ChargeEnergyPolicy.Sample(at: charge.endAt, powerKw: nil, soc: charge.endSoc))
+        }
+        let settled = ChargeEnergyPolicy.evaluate(
+            sessionStart: charge.startAt,
+            sessionEnd: charge.endAt,
+            samples: samples,
+            kwhPerPercent: kwhPerPercent
+        )
+        charge.integratedEnergyKwh = settled.integratedKwh > 0.01 ? settled.integratedKwh : nil
+        charge.gapEnergyKwh = settled.gapKwh > 0.01 ? settled.gapKwh : nil
+        charge.integrationCoverage = settled.coverage
+        charge.energyDivergence = settled.divergence
+
+        // 主口径：积分 + 空窗补估。两条都没有（车型不报电压电流）才退回旧路径。
+        var energy: Double? = settled.totalKwh > 0.01 ? settled.totalKwh : nil
+        if energy == nil, sawPower, energyKwh > 0.01 { energy = energyKwh }
         // 积分拿不到（车型不报电压电流）或者只积到一点点时，用 SoC 差换算。
         // 这条退路也是补记用的那条，口径一致。
         if (energy ?? 0) < 0.2,
@@ -395,5 +475,6 @@ struct ChargeTracker {
         energyKwh = 0
         maxPowerKw = 0
         sawPower = false
+        samples = []
     }
 }

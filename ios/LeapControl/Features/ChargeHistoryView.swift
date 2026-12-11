@@ -241,6 +241,10 @@ struct ChargeHistoryView: View {
                 kindTag(charge)
                 if charge.isOfficial, !charge.isReconstructed {
                     RecordsTag(text: "官方", tint: LeapStyle.accent)
+                } else if charge.energyKwh != nil, !charge.energyIsReliable {
+                    // 采样没覆盖住整场、或者两条口径对不上：这个度数只能当参考，
+                    // 不能拿去和账单对账。标出来比闷着给个精确到小数点的数强。
+                    RecordsTag(text: "估算", tint: LeapStyle.caution)
                 }
                 Spacer(minLength: 6)
                 Text(charge.energyKwh.map { trimmed($0) } ?? "—")
@@ -274,6 +278,15 @@ struct ChargeHistoryView: View {
         items.append(("clock", durationText(charge.duration)))
         if let power = charge.maxPowerKw {
             items.append(("bolt.horizontal", String(format: "峰值 %.1f kW", power)))
+        }
+        // 空窗补出来的电量单列：让用户知道这个总数里有多少是估的。
+        if let gap = charge.gapEnergyKwh, gap > 0.05 {
+            items.append(("wifi.slash", String(format: "补估 %.1f kWh", gap)))
+        }
+        if let divergence = charge.energyDivergence,
+           divergence > ChargeEnergyPolicy.divergenceWarning {
+            items.append(("exclamationmark.triangle.fill",
+                          String(format: "口径差 %.0f%%", divergence * 100)))
         }
         return items
     }

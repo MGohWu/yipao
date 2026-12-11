@@ -95,7 +95,11 @@ final class TripRecorder: ObservableObject {
             coordinate: state.shareableCoordinate,
             gearDriving: state.isDriving,
             poweredOn: state.powerOn3,
-            cableIn: state.chargeGunConnected
+            cableIn: state.chargeGunConnected,
+            // 耗电折算的两个快照。`energyRange` 是车机当前口径（CLTC 或 WLTC）的标准续航，
+            // `dumpEnergyWh` 是剩余能量——有后者时系数最准（见 TripEnergyPolicy）。
+            standardRangeKm: state.energyRange,
+            energyWh: state.dumpEnergyWh
         )
         for trip in tracker.ingest(sample, vin: vin) {
             record(trip)

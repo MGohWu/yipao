@@ -114,7 +114,7 @@ struct TripHistoryView: View {
     private var hero: some View {
         let distance = trips.reduce(0) { $0 + $1.distanceKm }
         let duration = trips.reduce(0) { $0 + $1.duration }
-        let energies = trips.compactMap(\.energyKWh)
+        let energies = trips.compactMap(\.energyUsedKwh)
         let bars = RecordsBar.daily(
             trips.map { ($0.startAt, $0.distanceKm) },
             days: range.chartDays
@@ -124,7 +124,15 @@ struct TripHistoryView: View {
             value: trimmed(distance),
             unit: "km",
             bars: bars,
-            footnote: trips.contains(where: \.isReconstructed) ? "含补记" : nil,
+            footnote: {
+                var notes: [String] = []
+                if trips.contains(where: \.isReconstructed) { notes.append("含补记") }
+                // 耗电里混着折算值时要说清楚，别让汇总看起来像实测总量。
+                if trips.contains(where: { !$0.hasOfficialData && $0.energyUsedKwh != nil }) {
+                    notes.append("耗电含折算")
+                }
+                return notes.isEmpty ? nil : notes.joined(separator: " · ")
+            }(),
             metrics: [
                 .init(title: "在车上", value: durationText(duration)),
                 .init(title: "耗电", value: energies.isEmpty ? "—" : String(format: "%.1f", energies.reduce(0, +)), unit: "kWh"),
@@ -232,8 +240,13 @@ struct TripHistoryView: View {
 
     private func metaItems(_ trip: TripRecord) -> [(icon: String, text: String)] {
         var items: [(String, String)] = [("clock", durationText(trip.duration))]
-        if let energy = trip.energyKWh, energy > 0 {
-            items.append(("bolt.fill", String(format: "%.1f kWh", energy)))
+        // 官方结算的度数才不许加「≈」；本机按标准续航折算出来的必须标出来。
+        if let energy = trip.energyUsedKwh, energy > 0 {
+            let mark = trip.hasOfficialData ? "" : "≈"
+            items.append(("bolt.fill", String(format: "%@%.1f kWh", mark, energy)))
+        }
+        if let per100 = trip.energyPer100km {
+            items.append(("leaf.fill", String(format: "≈%.1f kWh/100km", per100)))
         }
         if let drop = trip.socDrop {
             items.append(("battery.75percent", "\(drop)%"))

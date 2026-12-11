@@ -52,6 +52,21 @@ struct TripRecord: Codable, Identifiable, Hashable, Sendable {
     /// 增程车这一趟烧的油（升）。
     var fuelLitres: Double?
 
+    // MARK: - 耗电折算快照（3.64）
+    //
+    // 口径照 `jiulipuSource` 的关键决策 #1：耗电 = 标准续航差 × 系数，**不用动态表显续航**
+    // （动态值会随驾驶习惯重估，差值里混着伪耗电）。这四项都是开段/封段时的车端快照，
+    // 存下来是为了历史可复现——系数不能因为后来换电池、升级车机就变。
+
+    /// 开段时车端报的标准续航（CLTC/WLTC，随车机口径，信号 3257/3260）。
+    var startRangeKm: Int?
+    var endRangeKm: Int?
+    /// 同刻的剩余能量（Wh，信号 `dumpEnergy`）。有它时折算系数最准，与 SOC 无关。
+    var startEnergyWh: Double?
+    var endEnergyWh: Double?
+    /// 折算系数（kWh/km），封口时按 `TripEnergyPolicy` 算好存下。
+    var rangeKwhPerKm: Double?
+
     /// 补记。老代码和界面都用这个名字，别改成 `source == .reconstructed` 到处散开。
     var isReconstructed: Bool { source == .reconstructed }
 
@@ -101,6 +116,7 @@ struct TripRecord: Codable, Identifiable, Hashable, Sendable {
         case startLatitude, startLongitude, endLatitude, endLongitude
         case startPlace, endPlace, source, officialKey
         case energyKWh, maxSpeedKmh, fuelLitres
+        case startRangeKm, endRangeKm, startEnergyWh, endEnergyWh, rangeKwhPerKm
         case isReconstructed
     }
 
@@ -129,6 +145,11 @@ struct TripRecord: Codable, Identifiable, Hashable, Sendable {
         energyKWh = try container.decodeIfPresent(Double.self, forKey: .energyKWh)
         maxSpeedKmh = try container.decodeIfPresent(Int.self, forKey: .maxSpeedKmh)
         fuelLitres = try container.decodeIfPresent(Double.self, forKey: .fuelLitres)
+        startRangeKm = try container.decodeIfPresent(Int.self, forKey: .startRangeKm)
+        endRangeKm = try container.decodeIfPresent(Int.self, forKey: .endRangeKm)
+        startEnergyWh = try container.decodeIfPresent(Double.self, forKey: .startEnergyWh)
+        endEnergyWh = try container.decodeIfPresent(Double.self, forKey: .endEnergyWh)
+        rangeKwhPerKm = try container.decodeIfPresent(Double.self, forKey: .rangeKwhPerKm)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -151,6 +172,11 @@ struct TripRecord: Codable, Identifiable, Hashable, Sendable {
         try container.encodeIfPresent(energyKWh, forKey: .energyKWh)
         try container.encodeIfPresent(maxSpeedKmh, forKey: .maxSpeedKmh)
         try container.encodeIfPresent(fuelLitres, forKey: .fuelLitres)
+        try container.encodeIfPresent(startRangeKm, forKey: .startRangeKm)
+        try container.encodeIfPresent(endRangeKm, forKey: .endRangeKm)
+        try container.encodeIfPresent(startEnergyWh, forKey: .startEnergyWh)
+        try container.encodeIfPresent(endEnergyWh, forKey: .endEnergyWh)
+        try container.encodeIfPresent(rangeKwhPerKm, forKey: .rangeKwhPerKm)
         // 老字段照写：万一有人回滚到 1.8，那份代码还看得懂「这是补记」。
         try container.encode(isReconstructed, forKey: .isReconstructed)
     }
@@ -187,9 +213,68 @@ struct TripRecord: Codable, Identifiable, Hashable, Sendable {
         return trip.distanceKm / Double(drop)
     }
 
+    // MARK: - 耗电（3.64 起本机记录也有数了）
+
+    /// 标准续航差 × 系数。官方结算没有时才用它。
+    var rangeEnergyKwh: Double? {
+        TripEnergyPolicy.energy(startRangeKm: startRangeKm, endRangeKm: endRangeKm,
+                                kwhPerKm: rangeKwhPerKm, distanceKm: distanceKm)
+    }
+
+    /// 剩余能量差（kWh）。第二顺位：没有续航快照时的退路。
+    var dumpEnergyUsedKwh: Double? {
+        guard let start = startEnergyWh, let end = endEnergyWh, start > end else { return nil }
+        let kwh = (start - end) / 1000
+        return kwh > 0.01 ? kwh : nil
+    }
+
+    /// 这一趟耗电（kWh）。**官方 → 标准续航折算 → 剩余能量差**，三档逐层退回。
+    /// 界面一律用这个，不要直接用 `energyKWh`（那个只有官方记录才有）。
+    var energyUsedKwh: Double? {
+        if let energyKWh, energyKWh > 0 { return energyKWh }
+        if let kwh = rangeEnergyKwh { return kwh }
+        return dumpEnergyUsedKwh
+    }
+
+    /// 口径标签。折算值不许冒充表读数——界面上要写清楚这是怎么算出来的。
+    var energySourceText: String? {
+        guard energyUsedKwh != nil else { return nil }
+        if let energyKWh, energyKWh > 0 { return "官方结算" }
+        if rangeEnergyKwh != nil { return "标准续航折算" }
+        return "剩余能量差"
+    }
+
+    /// 百公里电耗。
+    var energyPer100km: Double? {
+        TripEnergyPolicy.per100km(energyKwh: energyUsedKwh, distanceKm: distanceKm)
+    }
+
     /// 归到哪一天（按本机时区）。列表按这个分组。
     var dayStart: Date {
         Calendar.current.startOfDay(for: startAt)
+    }
+}
+
+extension TripRecord {
+    /// 补记的行程也要能出耗电：把断档两端看到的续航/能量快照补上。
+    ///
+    /// 补记本来就是「App 没在跑」的那一段，只能靠两端的快照差来估；口径和正常记录
+    /// 一致（标准续航差 × 系数），界面照旧标出「补记」，不冒充实测。
+    func withRangeSnapshot(from previous: TripTracker.Sample,
+                           to sample: TripTracker.Sample) -> TripRecord {
+        var trip = self
+        trip.startRangeKm = previous.standardRangeKm
+        trip.endRangeKm = sample.standardRangeKm
+        trip.startEnergyWh = previous.energyWh
+        trip.endEnergyWh = sample.energyWh
+        trip.rangeKwhPerKm = TripEnergyPolicy.kwhPerKm(
+            remainingEnergyKwh: sample.energyWh.map { $0 / 1000 },
+            capacityKwh: nil,
+            socPercent: sample.soc.map(Double.init),
+            standardRangeKm: sample.standardRangeKm,
+            officialHundredKmKwh: nil
+        )
+        return trip
     }
 }
 
@@ -289,6 +374,10 @@ struct TripTracker {
         var poweredOn: Bool? = nil
         /// 充电枪插上了没有。插枪意味着这一趟结束了。
         var cableIn: Bool? = nil
+        /// 标准续航（km，信号 3257/3260）。折算耗电的主口径，读不到传 nil。
+        var standardRangeKm: Int? = nil
+        /// 剩余能量（Wh，`dumpEnergy`）。有它时折算系数最准。
+        var energyWh: Double? = nil
     }
 
     /// 停稳多久算这一趟结束。**按秒不按帧**：前台 10 秒一帧是 6 帧，后台 60 秒一帧就是 1 帧，
@@ -427,6 +516,8 @@ struct TripTracker {
             start: origin.coordinate,
             end: sample.coordinate
         )
+        active?.startRangeKm = origin.standardRangeKm ?? sample.standardRangeKm
+        active?.startEnergyWh = origin.energyWh ?? sample.energyWh
         startOdometer = origin.odometerKm ?? sample.odometerKm
         currentOdometer = sample.odometerKm ?? startOdometer
         trackKm = 0
@@ -447,6 +538,9 @@ struct TripTracker {
             trip.endLatitude = coordinate.latitude
             trip.endLongitude = coordinate.longitude
         }
+        // 续航/能量只记最后一次读到的值：中途信号断了不该把上一帧的旧值当成末端快照。
+        if let range = sample.standardRangeKm { trip.endRangeKm = range }
+        if let energy = sample.energyWh { trip.endEnergyWh = energy }
         let odometerMoved = (sample.odometerKm ?? currentOdometer) != currentOdometer
         if let odometer = sample.odometerKm { currentOdometer = odometer }
 
@@ -483,6 +577,15 @@ struct TripTracker {
         // 一趟超过 500 公里基本不可能（中途总得停车），多半是里程表跳变或者换了车。
         guard distance <= 500 else { return nil }
         trip.distanceKm = (distance * 10).rounded() / 10
+        // 系数用**末端**快照算：那时车辆状态最接近这一段路的平均，而且和末端续航同源，
+        // 乘出来的差值是同一口径的两个数。算不出来就留空——宁可没有数，不要编一个。
+        trip.rangeKwhPerKm = TripEnergyPolicy.kwhPerKm(
+            remainingEnergyKwh: trip.endEnergyWh.map { $0 / 1000 },
+            capacityKwh: nil,
+            socPercent: trip.endSoc.map(Double.init),
+            standardRangeKm: trip.endRangeKm,
+            officialHundredKmKwh: nil
+        )
         return trip
     }
 
@@ -499,7 +602,7 @@ struct TripTracker {
             start: previous.coordinate,
             end: sample.coordinate,
             isReconstructed: true
-        )
+        ).withRangeSnapshot(from: previous, to: sample)
     }
 
     private mutating func reset() {
